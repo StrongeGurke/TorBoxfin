@@ -1,1 +1,29 @@
-[]
+[
+  {
+    "guid": "7d3f6c2a-5b19-4e8e-9a43-1c0e2f9b8d51",
+    "versions": [
+      {
+        "version": "1.0.0.1",
+        "changelog": "Release 1.0.0",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/StrongeGurke/TorBoxfin/releases/download/v1.0.0/torboxfin_1.0.0.1_jellyfin-12.zip",
+        "checksum": "ea3a3a1b49256a3b401214e97ac21251",
+        "timestamp": "2026-12-24T01:16:59Z"
+      },
+      {
+        "version": "1.0.0.0",
+        "changelog": "Release 1.0.0",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/StrongeGurke/TorBoxfin/releases/download/v1.0.0/torboxfin_1.0.0.0_jellyfin-10.11.zip",
+        "checksum": "11ec76a275ee07ff0f335314a2e08d64",
+        "timestamp": "2026-12-24T01:16:41Z"
+      }
+    ],
+    "name": "TorBoxfin",
+    "description": "Shows the torrents, usenet and web downloads of your own TorBox account as film and series libraries and streams them on demand. No rclone, no FUSE. Unofficial third-party plugin, not affiliated with or endorsed by TorBox or the Jellyfin project.",
+    "overview": "Your TorBox library in Jellyfin. No mount, no downloads.",
+    "owner": "StrongeGurke",
+    "category": "General",
+    "imageUrl": "https://raw.githubusercontent.com/StrongeGurke/TorBoxfin/main/assets/icon.png"
+  }
+]
