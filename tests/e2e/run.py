@@ -258,7 +258,15 @@ def run(abi, plugin_dir, work, tag):
         collection = items("BoxSet")[0]
         return [m["Path"][-5:] for m in jf.api("/Items?userId=%s&ParentId=%s&Fields=Path" % (jf.user, collection["Id"]))["Items"]]
 
-    wait("the collection", lambda: len(members()) == 1)
+    def filled():
+        if len(members()) == 1:
+            return True
+        # Jellyfin can drop the first member while it is still creating its collections library.
+        jf.api("/Collections/%s/Items?ids=%s" % (items("BoxSet")[0]["Id"], second["Id"]), "POST")
+        return False
+
+    wait("the library scan to finish", idle)
+    wait("the collection", filled)
     wait("the library scan to finish", idle)
     body = {"Folder": "/links", "Mount": "/mnt/torbox", "Apply": False}
     preview = jf.api("/TorBoxfin/Switch", "POST", body)
