@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>TorBoxfin</title>
+</head>
+<body>
+<div id="TorBoxfinPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+    <style>
+        #TorBoxfinPage .tb { --tb-accent: #12b886; --tb-accent2: #2f9bd8; --tb-err: #ff6b6b; --tb-warn: #f0a020; --tb-card: rgba(127,140,150,0.10); --tb-line: rgba(127,140,150,0.28); max-width: 60em; margin: 0 auto; padding-bottom: 6em; }
+        #TorBoxfinPage .tb-hero { display: flex; gap: 1.1em; align-items: center; flex-wrap: wrap; padding: 1.5em 1.6em; border-radius: 18px; color: #fff; background: radial-gradient(120% 160% at 100% 0%, var(--tb-accent2), transparent 60%), linear-gradient(135deg, #0b6e57, #0e8f7a); }
+        #TorBoxfinPage .tb-hero svg { width: 3.6em; height: 3.6em; flex: none; }
+        #TorBoxfinPage .tb-hero h1 { margin: 0; color: #fff; font-size: 1.9em; letter-spacing: -0.01em; }
+        #TorBoxfinPage .tb-hero p { margin: 0.2em 0 0; opacity: 0.92; }
+        #TorBoxfinPage .tb-pill { margin-left: auto; padding: 0.45em 1.1em; border-radius: 99px; background: rgba(0,0,0,0.22); font-weight: 600; white-space: nowrap; }
+        #TorBoxfinPage .tb-pill::before { content: ""; display: inline-block; width: 0.6em; height: 0.6em; border-radius: 50%; background: #ffd43b; margin-right: 0.55em; }
+        #TorBoxfinPage .tb-pill.tb-ok::before { background: #8ce99a; }
+        #TorBoxfinPage .tb-pill.tb-bad::before { background: var(--tb-err); }
+        #TorBoxfinPage .tb-card { background: var(--tb-card); border: 1px solid var(--tb-line); border-radius: 14px; padding: 1.1em 1.3em; margin-top: 1em; }
+        #TorBoxfinPage .tb-card h3 { margin: 0 0 0.6em; display: flex; align-items: center; gap: 0.6em; }
+        #TorBoxfinPage .tb-num { display: inline-flex; width: 1.7em; height: 1.7em; flex: none; align-items: center; justify-content: center; border-radius: 50%; border: 2px solid var(--tb-accent); font-size: 0.85em; }
+        #TorBoxfinPage .tb-done .tb-num { background: var(--tb-accent); color: #04261c; }
+        #TorBoxfinPage .tb-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); gap: 1em; margin-top: 1em; }
+        #TorBoxfinPage .tb-grid .tb-card { margin: 0; }
+        #TorBoxfinPage .tb-big { font-size: 2em; font-weight: 700; line-height: 1.15; }
+        #TorBoxfinPage .tb-muted { opacity: 0.72; margin: 0.35em 0; }
+        #TorBoxfinPage .tb-row { display: flex; flex-wrap: wrap; gap: 0.6em; align-items: center; margin: 0.6em 0; }
+        #TorBoxfinPage .tb-btn { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--tb-line); background: transparent; color: inherit; padding: 0.6em 1.2em; }
+        #TorBoxfinPage .tb-btn:hover { border-color: var(--tb-accent); }
+        #TorBoxfinPage .tb-btn.tb-primary { background: var(--tb-accent); border-color: var(--tb-accent); color: #04261c; font-weight: 700; }
+        #TorBoxfinPage .tb-btn:focus-visible, #TorBoxfinPage a:focus-visible, #TorBoxfinPage summary:focus-visible { outline: 3px solid var(--tb-accent2); outline-offset: 2px; }
+        #TorBoxfinPage .tb-btn[disabled] { opacity: 0.45; cursor: default; }
+        #TorBoxfinPage .tb-input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--tb-line); border-radius: 10px; padding: 0.6em 0.8em; flex: 1 1 18em; min-width: 0; }
+        #TorBoxfinPage .tb-code { font-size: 2.4em; font-weight: 700; letter-spacing: 0.25em; font-family: monospace; }
+        #TorBoxfinPage a.tb-link { color: var(--tb-accent); font-weight: 600; }
+        #TorBoxfinPage .tb-list { margin: 0.4em 0 0; padding-left: 1.2em; max-height: 14em; overflow: auto; word-break: break-word; }
+        #TorBoxfinPage .tb-err { color: var(--tb-err); }
+        #TorBoxfinPage details > summary { cursor: pointer; font-weight: 600; }
+        #TorBoxfinPage .tb-hidden { display: none; }
+        @media (max-width: 36em) { #TorBoxfinPage .tb-pill { margin-left: 0; } }
+    </style>
+
+    <div data-role="content">
+        <div class="content-primary">
+            <div class="tb">
+                <header class="tb-hero">
+                    <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4 56 17v30L32 60 8 47V17z" fill="none" stroke="#fff" stroke-width="4" stroke-linejoin="round"/><path d="M26 21v22l18-11z" fill="#fff"/></svg>
+                    <div><h1>TorBoxfin</h1><p>Your TorBox library in Jellyfin. No mount, no downloads.</p></div>
+                    <div class="tb-pill" id="tbState" role="status">Loading</div>
+                </header>
+
+                <section class="tb-card" id="tbStep1">
+                    <h3><span class="tb-num">1</span>Connect TorBox</h3>
+                    <div id="tbConnected" class="tb-hidden">
+                        <div id="tbAccount" class="tb-muted"></div>
+                        <div class="tb-row"><button type="button" class="tb-btn" id="tbDisconnect">Disconnect</button></div>
+                    </div>
+                    <div id="tbDisconnected" class="tb-hidden">
+                        <p class="tb-muted">Sign in on TorBox's own website and approve a short code, or paste your API key.</p>
+                        <div class="tb-row"><button type="button" class="tb-btn tb-primary" id="tbDevice">Sign in with TorBox</button></div>
+                        <div id="tbDeviceBox" class="tb-hidden"><div class="tb-code" id="tbCode"></div><a class="tb-link" id="tbDeviceLink" target="_blank" rel="noopener noreferrer">Open TorBox to approve this code</a></div>
+                        <div class="tb-row"><input class="tb-input" type="password" id="tbKey" autocomplete="off" placeholder="or paste your API key (torbox.app, Settings)" aria-label="TorBox API key"><button type="button" class="tb-btn" id="tbSaveKey">Connect</button></div>
+                    </div>
+                    <div id="tbConnectMessage" class="tb-muted" role="status"></div>
+                </section>
+
+                <section class="tb-card" id="tbStep2">
+                    <h3><span class="tb-num">2</span>Add to Jellyfin</h3>
+                    <p class="tb-muted">Add each folder to a library. Preview images and chapter images are switched off for it, they would download whole films.</p>
+                    <div id="tbFolders"></div>
+                    <div id="tbLibraryMessage" class="tb-muted" role="status"></div>
+                </section>
+
+                <div class="tb-grid">
+                    <div class="tb-card"><h3>Library</h3><div class="tb-big" id="tbItems">0</div><div class="tb-muted" id="tbSyncInfo">Not synced yet</div><div class="tb-row"><button type="button" class="tb-btn tb-primary" id="tbSync">Sync now</button></div></div>
+                    <div class="tb-card"><h3>Media info</h3><div class="tb-big" id="tbInfo">&ndash;</div><div class="tb-muted" id="tbInfoText">Duration and tracks are read after each sync.</div></div>
+                    <div class="tb-card"><h3>Speed</h3><div class="tb-big" id="tbSpeed">&ndash;</div><div class="tb-muted" id="tbSpeedText">From TorBox to this server.</div><div class="tb-row"><button type="button" class="tb-btn" id="tbTest">Test speed</button></div></div>
+                </div>
+
+                <section class="tb-card tb-hidden" id="tbProblems"><h3>Notes from the last sync</h3><ul class="tb-list" id="tbProblemList"></ul></section>
+
+                <form id="tbForm" class="tb-card">
+                    <h3>Settings</h3>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label><input is="emby-checkbox" type="checkbox" id="tbDirect"><span>Play directly from TorBox</span></label>
+                        <div class="fieldDescription">Off: the video passes through your server, so TorBox sees one address and every player works. On: players load from TorBox themselves and your server's bandwidth stays free.</div>
+                    </div>
+                    <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="tbTorrents"><span>Show torrents</span></label></div>
+                    <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="tbUsenet"><span>Show usenet downloads</span></label></div>
+                    <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="tbWeb"><span>Show web downloads</span></label></div>
+                    <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="tbSubs"><span>Copy subtitle files</span></label></div>
+                    <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="tbMediaInfo"><span>Read media info after syncing</span></label></div>
+                    <div class="inputContainer"><input is="emby-input" type="number" id="tbMinutes" min="2" max="1440" label="Check TorBox every (minutes)"></div>
+                    <div class="inputContainer"><input is="emby-input" type="number" id="tbMinSize" min="0" max="10000" label="Ignore videos smaller than (MB)"></div>
+                    <details>
+                        <summary>Advanced</summary>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label><input is="emby-checkbox" type="checkbox" id="tbTree"><span>Also write a file tree for Sonarr, Radarr and scripts</span></label>
+                            <div class="fieldDescription">A <code>Files</code> folder that mirrors your TorBox downloads with .strm files. Do not add it to a Jellyfin library.</div>
+                        </div>
+                        <div class="inputContainer"><input is="emby-input" type="text" id="tbRoot" label="Library folder"><div class="fieldDescription">Empty: <code id="tbDefaultRoot"></code></div></div>
+                        <div class="inputContainer"><input is="emby-input" type="text" id="tbServer" label="Server address in .strm files"><div class="fieldDescription">Empty: <code id="tbDefaultServer"></code>. Only change this if another server does your transcoding.</div></div>
+                    </details>
+                    <div class="tb-row"><button type="submit" class="tb-btn tb-primary">Save</button><span class="tb-muted" id="tbSaved" role="status"></span></div>
+                </form>
+
+                <section class="tb-card">
+                    <details>
+                        <summary>Switching from a mounted TorBox (rclone and similar)?</summary>
+                        <p class="tb-muted">If your library folders hold links into a mounted TorBox, this replaces every link with a .strm of the same name. Watch history and collections stay. Every change is recorded and can be undone. Preview first.</p>
+                        <div class="tb-row"><input class="tb-input" type="text" id="tbOld" placeholder="Folder with the links, e.g. /media/shows" aria-label="Folder with links"><input class="tb-input" type="text" id="tbMount" placeholder="Mount folder, e.g. /media/torbox" aria-label="Mount folder"></div>
+                        <div class="tb-row"><button type="button" class="tb-btn" id="tbPreview">Preview</button><button type="button" class="tb-btn tb-primary" id="tbApply" disabled>Replace links</button><button type="button" class="tb-btn tb-hidden" id="tbUndo">Undo</button></div>
+                        <div class="tb-muted" id="tbSwitch" role="status"></div>
+                        <ul class="tb-list" id="tbUnmatched"></ul>
+                    </details>
+                </section>
+
+                <p class="tb-muted">TorBoxfin <span id="tbVersion"></span> &middot; unofficial, not affiliated with TorBox or Jellyfin &middot; <a class="tb-link" href="https://github.com/StrongeGurke/TorBoxfin" target="_blank" rel="noopener noreferrer">Help and source code</a></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    (function () {
+        'use strict';
+        var PLUGIN = '7d3f6c2a-5b19-4e8e-9a43-1c0e2f9b8d51';
+        var page = document.querySelector('#TorBoxfinPage');
+        var $ = function (id) { return page.querySelector('#' + id); };
+        var timer = null, poll = null, accountShown = false, record = null;
+
+        function call(method, path, body) {
+            var options = { type: method, url: ApiClient.getUrl('TorBoxfin/' + path), dataType: 'json' };
+            if (body) { options.data = JSON.stringify(body); options.contentType = 'application/json'; }
+            return ApiClient.ajax(options).catch(function (error) {
+                if (!error || !error.json) { throw new Error('The server did not answer.'); }
+                return error.json().then(function (data) { throw new Error(data.message || 'Request failed.'); }, function () { throw new Error('Request failed (' + error.status + ').'); });
+            });
+        }
+
+        function say(id, text, bad) { var el = $(id); el.textContent = text || ''; el.classList.toggle('tb-err', !!bad); }
+        function show(id, on) { $(id).classList.toggle('tb-hidden', !on); }
+        function el(tag, className, text) { var node = document.createElement(tag); if (className) { node.className = className; } if (text) { node.textContent = text; } return node; }
+
+        function render(s) {
+            var state = $('tbState');
+            var bad = s.lastSync && s.lastSync.errors.length;
+            state.textContent = !s.connected ? 'Not connected' : s.syncing ? 'Syncing' : bad ? 'Needs attention' : 'Connected';
+            state.className = 'tb-pill' + (!s.connected ? '' : bad ? ' tb-bad' : ' tb-ok');
+            show('tbConnected', s.connected);
+            show('tbDisconnected', !s.connected);
+            $('tbStep1').classList.toggle('tb-done', s.connected);
+            if (s.account) {
+                var until = s.account.paidUntil ? ', paid until ' + new Date(s.account.paidUntil).toLocaleDateString() : '';
+                $('tbAccount').textContent = (s.account.email || 'Connected') + ' (' + s.account.plan + ' plan' + until + ')';
+                accountShown = true;
+            } else if (s.accountError) {
+                say('tbConnectMessage', s.accountError, true);
+            }
+
+            var box = $('tbFolders');
+            box.textContent = '';
+            var added = 0;
+            s.folders.forEach(function (folder) {
+                var row = el('div', 'tb-row');
+                if (folder.library) {
+                    added++;
+                    row.appendChild(el('span', '', '\u2713 ' + folder.name + ' is in the library \u201c' + folder.library + '\u201d'));
+                } else {
+                    var input = el('input', 'tb-input');
+                    var same = s.libraries.filter(function (l) { return l.type === folder.type; })[0];
+                    input.value = same ? same.name : (folder.type === 'movies' ? 'Movies' : 'Shows');
+                    input.setAttribute('aria-label', 'Library for ' + folder.name);
+                    var button = el('button', 'tb-btn tb-primary', 'Add ' + folder.name);
+                    button.type = 'button';
+                    button.disabled = !s.connected;
+                    button.addEventListener('click', function () {
+                        button.disabled = true;
+                        call('POST', 'Libraries?folder=' + folder.name + '&library=' + encodeURIComponent(input.value)).then(function (r) { say('tbLibraryMessage', r.message); refresh(); }, function (e) { button.disabled = false; say('tbLibraryMessage', e.message, true); });
+                    });
+                    row.appendChild(input);
+                    row.appendChild(button);
+                }
+                box.appendChild(row);
+            });
+            // Do not take the cursor away while someone types a library name.
+            $('tbStep2').classList.toggle('tb-done', added === s.folders.length);
+
+            $('tbItems').textContent = s.items;
+            var last = s.lastSync;
+            $('tbSyncInfo').textContent = !last ? 'Not synced since the server started'
+                : last.movies + ' movies, ' + last.episodes + ' episodes from ' + last.downloads + ' downloads, ' + new Date(last.finishedAt).toLocaleTimeString();
+            $('tbSync').disabled = !s.connected || s.syncing;
+            var info = s.mediaInfo;
+            $('tbInfo').textContent = info.running ? info.done + ' / ' + info.total : '\u2713';
+            $('tbInfoText').textContent = info.running ? 'Reading duration and tracks' : info.failed ? info.failed + ' could not be read' : 'Duration and tracks are read after each sync.';
+
+            var notes = last ? last.errors.concat(last.warnings) : [];
+            var list = $('tbProblemList');
+            list.textContent = '';
+            notes.forEach(function (note) { list.appendChild(el('li', '', note)); });
+            show('tbProblems', notes.length > 0);
+            $('tbVersion').textContent = s.version;
+            $('tbDefaultRoot').textContent = s.libraryRoot;
+            $('tbDefaultServer').textContent = s.defaultServerUrl;
+        }
+
+        function refresh() {
+            clearTimeout(timer);
+            return call('GET', 'Status?account=' + !accountShown).then(function (s) {
+                // Rebuilding the folder rows would drop what is being typed.
+                if (!$('tbFolders').contains(document.activeElement)) { render(s); }
+                timer = setTimeout(refresh, s.syncing || s.mediaInfo.running ? 2000 : 6000);
+            }, function (e) {
+                say('tbConnectMessage', e.message, true);
+                timer = setTimeout(refresh, 10000);
+            });
+        }
+
+        function load() {
+            ApiClient.getPluginConfiguration(PLUGIN).then(function (c) {
+                $('tbDirect').checked = c.DirectFromTorBox;
+                $('tbTorrents').checked = c.IncludeTorrents;
+                $('tbUsenet').checked = c.IncludeUsenet;
+                $('tbWeb').checked = c.IncludeWebDownloads;
+                $('tbSubs').checked = c.DownloadSubtitles;
+                $('tbMediaInfo').checked = c.ReadMediaInfo;
+                $('tbTree').checked = c.WriteFileTree;
+                $('tbMinutes').value = c.RefreshMinutes;
+                $('tbMinSize').value = c.MinVideoSizeMb;
+                $('tbRoot').value = c.LibraryRoot || '';
+                $('tbServer').value = c.ServerUrl || '';
+            });
+        }
+
+        $('tbForm').addEventListener('submit', function (event) {
+            event.preventDefault();
+            ApiClient.getPluginConfiguration(PLUGIN).then(function (c) {
+                c.DirectFromTorBox = $('tbDirect').checked;
+                c.IncludeTorrents = $('tbTorrents').checked;
+                c.IncludeUsenet = $('tbUsenet').checked;
+                c.IncludeWebDownloads = $('tbWeb').checked;
+                c.DownloadSubtitles = $('tbSubs').checked;
+                c.ReadMediaInfo = $('tbMediaInfo').checked;
+                c.WriteFileTree = $('tbTree').checked;
+                c.RefreshMinutes = parseInt($('tbMinutes').value, 10) || 15;
+                c.MinVideoSizeMb = parseInt($('tbMinSize').value, 10) || 0;
+                c.LibraryRoot = $('tbRoot').value.trim();
+                c.ServerUrl = $('tbServer').value.trim();
+                return ApiClient.updatePluginConfiguration(PLUGIN, c);
+            }).then(function () {
+                say('tbSaved', 'Saved.');
+                return call('POST', 'Sync').then(refresh, function () {});
+            }, function () { say('tbSaved', 'Saving failed.', true); });
+        });
+
+        $('tbSaveKey').addEventListener('click', function () {
+            say('tbConnectMessage', 'Checking with TorBox');
+            call('POST', 'Key', { ApiKey: $('tbKey').value }).then(function (r) { $('tbKey').value = ''; say('tbConnectMessage', r.message); refresh(); }, function (e) { say('tbConnectMessage', e.message, true); });
+        });
+
+        $('tbDevice').addEventListener('click', function () {
+            clearInterval(poll);
+            call('POST', 'DeviceLogin/Start').then(function (r) {
+                show('tbDeviceBox', true);
+                $('tbCode').textContent = r.code;
+                if (/^https:\/\/([a-z0-9-]+\.)*(torbox\.app|tor\.box)\//i.test(r.url)) { $('tbDeviceLink').href = r.url; }
+                say('tbConnectMessage', 'Waiting for your approval');
+                var tries = 0;
+                poll = setInterval(function () {
+                    if (++tries > 100) { clearInterval(poll); say('tbConnectMessage', 'The code expired. Start again.', true); show('tbDeviceBox', false); return; }
+                    call('POST', 'DeviceLogin/Poll', { DeviceCode: r.deviceCode }).then(function (p) {
+                        if (!p.done) { return; }
+                        clearInterval(poll);
+                        show('tbDeviceBox', false);
+                        say('tbConnectMessage', 'Connected.');
+                        refresh();
+                    }, function (e) { clearInterval(poll); say('tbConnectMessage', e.message, true); });
+                }, r.interval * 1000);
+            }, function (e) { say('tbConnectMessage', e.message, true); });
+        });
+
+        $('tbDisconnect').addEventListener('click', function () {
+            if (!window.confirm('Disconnect TorBox? Playback stops working until you connect again.')) { return; }
+            accountShown = false;
+            call('DELETE', 'Key').then(function (r) { say('tbConnectMessage', r.message); refresh(); });
+        });
+
+        $('tbSync').addEventListener('click', function () { $('tbSync').disabled = true; call('POST', 'Sync').then(function () { setTimeout(refresh, 800); }, function (e) { say('tbConnectMessage', e.message, true); }); });
+
+        $('tbTest').addEventListener('click', function () {
+            $('tbTest').disabled = true;
+            say('tbSpeedText', 'Testing');
+            call('POST', 'SpeedTest').then(function (r) {
+                $('tbSpeed').textContent = r.megabitPerSecond + ' Mbit/s';
+                say('tbSpeedText', r.seekSeconds < 0.1 ? 'A seek takes under 0.1 s' : 'A seek takes ' + r.seekSeconds + ' s');
+                $('tbTest').disabled = false;
+            }, function (e) { say('tbSpeedText', e.message, true); $('tbTest').disabled = false; });
+        });
+
+        function switchRun(apply) {
+            var body = { Folder: $('tbOld').value.trim(), Mount: $('tbMount').value.trim(), Apply: apply };
+            $('tbPreview').disabled = $('tbApply').disabled = true;
+            say('tbSwitch', apply ? 'Replacing links, this can take a while' : 'Looking for links');
+            call('POST', 'Switch', body).then(function (r) {
+                $('tbPreview').disabled = false;
+                $('tbApply').disabled = apply || !r.matched;
+                say('tbSwitch', (apply ? 'Replaced ' : 'Found ' + r.links + ' links. Can replace ') + r.matched + ' videos and ' + r.subtitles + ' subtitles'
+                    + (apply ? ', restored ' + r.watchStates + ' watch states.' : '.') + (r.unmatched ? ' ' + r.unmatched + ' stay as they are:' : ''));
+                var list = $('tbUnmatched');
+                list.textContent = '';
+                r.unmatchedNames.forEach(function (name) { list.appendChild(el('li', '', name)); });
+                record = r.record;
+                show('tbUndo', !!record);
+            }, function (e) { $('tbPreview').disabled = false; say('tbSwitch', e.message, true); });
+        }
+
+        $('tbPreview').addEventListener('click', function () { switchRun(false); });
+        $('tbApply').addEventListener('click', function () { if (window.confirm('Replace the links now?')) { switchRun(true); } });
+        $('tbUndo').addEventListener('click', function () {
+            call('POST', 'Switch/Undo', { Record: record }).then(function (r) { say('tbSwitch', r.restored + ' links are back.'); show('tbUndo', false); }, function (e) { say('tbSwitch', e.message, true); });
+        });
+
+        page.addEventListener('pageshow', function () { accountShown = false; load(); refresh(); });
+        page.addEventListener('pagehide', function () { clearTimeout(timer); clearInterval(poll); });
+    }());
+    </script>
+</div>
+</body>
+</html>

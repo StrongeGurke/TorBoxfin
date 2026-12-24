@@ -1,0 +1,7 @@
+bin/
+obj/
+dist/
+publish/
+__pycache__/
+*.user
+.env

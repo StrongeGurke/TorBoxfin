@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <JellyfinAbi Condition="'$(JellyfinAbi)' == ''">12</JellyfinAbi>
+    <PluginBaseVersion Condition="'$(PluginBaseVersion)' == ''">1.0.0</PluginBaseVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(JellyfinAbi)' == '10.11'">
+    <TargetFramework>net9.0</TargetFramework>
+    <JellyfinPackageVersion>10.11.0</JellyfinPackageVersion>
+    <PluginRevision>0</PluginRevision>
+    <DefineConstants>$(DefineConstants);JELLYFIN_1011</DefineConstants>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(JellyfinAbi)' == '12'">
+    <TargetFramework>net10.0</TargetFramework>
+    <JellyfinPackageVersion>12.0.0</JellyfinPackageVersion>
+    <PluginRevision>1</PluginRevision>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <RootNamespace>Jellyfin.Plugin.TorBoxfin</RootNamespace>
+    <AssemblyName>Jellyfin.Plugin.TorBoxfin</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Version>$(PluginBaseVersion).$(PluginRevision)</Version>
+    <AssemblyVersion>$(PluginBaseVersion).$(PluginRevision)</AssemblyVersion>
+    <FileVersion>$(PluginBaseVersion).$(PluginRevision)</FileVersion>
+    <Authors>TorBoxfin contributors</Authors>
+    <Product>TorBoxfin</Product>
+    <Description>Unofficial Jellyfin plugin that streams your TorBox library natively.</Description>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/StrongeGurke/TorBoxfin</RepositoryUrl>
+    <DebugType>none</DebugType>
+    <IsPackable>false</IsPackable>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Jellyfin.Controller" Version="$(JellyfinPackageVersion)">
+      <PrivateAssets>all</PrivateAssets>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Configuration\configPage.html" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Unit" />
+  </ItemGroup>
+</Project>

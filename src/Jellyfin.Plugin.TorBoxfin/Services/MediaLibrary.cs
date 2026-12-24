@@ -1,0 +1,98 @@
+using Jellyfin.Data.Enums;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
+using MediaBrowser.Model.IO;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.TorBoxfin.Services;
+
+public sealed record MediaInfoState(bool Running, int Done, int Total, int Failed);
+
+/// <summary>Work on the Jellyfin items that TorBoxfin created.</summary>
+public sealed class MediaLibrary
+{
+    private readonly ILibraryManager _libraryManager;
+    private readonly IFileSystem _fileSystem;
+    private readonly ILogger<MediaLibrary> _logger;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private int _done;
+    private int _total;
+    private int _failed;
+
+    public MediaLibrary(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MediaLibrary> logger)
+    {
+        _libraryManager = libraryManager;
+        _fileSystem = fileSystem;
+        _logger = logger;
+    }
+
+    public MediaInfoState MediaInfo => new(_gate.CurrentCount == 0, _done, _total, _failed);
+
+    public List<BaseItem> Items(string root)
+    {
+        var prefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
+        return _libraryManager.GetItemList(new InternalItemsQuery
+        {
+            IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Video, BaseItemKind.MusicVideo, BaseItemKind.Audio },
+            IsVirtualItem = false,
+            Recursive = true,
+        }).Where(i => i.Path is not null && i.Path.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+    }
+
+    /// <summary>
+    /// Jellyfin only inspects a .strm file when it is first played. Reading duration, resolution and
+    /// tracks up front gives quality badges, progress bars and resume from the start. Only the parts of
+    /// a file that describe it are read.
+    /// </summary>
+    public async Task ReadMediaInfoAsync(string root, IProgress<double>? progress, CancellationToken cancellationToken)
+    {
+        if (!await _gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        try
+        {
+            var missing = Items(root).Where(i => i.RunTimeTicks is null or <= 0).ToList();
+            _total = missing.Count;
+            _done = 0;
+            _failed = 0;
+            // A few at a time: every probe asks TorBox for a link, and its limit is 300 a minute.
+            var parallel = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken };
+            await Parallel.ForEachAsync(missing, parallel, async (item, token) =>
+            {
+                try
+                {
+                    var options = new MetadataRefreshOptions(new DirectoryService(_fileSystem))
+                    {
+                        EnableRemoteContentProbe = true,
+                        MetadataRefreshMode = MetadataRefreshMode.FullRefresh,
+                    };
+                    await item.RefreshMetadata(options, token).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromSeconds(1), token).ConfigureAwait(false);
+                    if (item.RunTimeTicks is null or <= 0)
+                    {
+                        Interlocked.Increment(ref _failed);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Interlocked.Increment(ref _failed);
+                    _logger.LogWarning("TorBoxfin could not read media info of {Name}: {Message}", item.Name, ex.Message);
+                }
+
+                progress?.Report(100.0 * Interlocked.Increment(ref _done) / _total);
+            }).ConfigureAwait(false);
+
+            if (_total > 0)
+            {
+                _logger.LogInformation("TorBoxfin read media info of {Count} items, {Failed} without result", _total, _failed);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+}

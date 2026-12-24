@@ -1,0 +1,283 @@
+using System.Text.Json;
+using MediaBrowser.Controller;
+using MediaBrowser.Controller.Library;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.TorBoxfin.Services;
+
+/// <summary>Keeps the library folder equal to the plan. Only files listed in its manifest are ever touched.</summary>
+public sealed class SyncService
+{
+    private readonly TorBoxClient _client;
+    private readonly StreamLinks _links;
+    private readonly KeyStore _keys;
+    private readonly IServerApplicationHost _host;
+    private readonly ILibraryMonitor _monitor;
+    private readonly ILogger<SyncService> _logger;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly HttpClient _download = new() { Timeout = TimeSpan.FromMinutes(5) };
+
+    public SyncService(TorBoxClient client, StreamLinks links, KeyStore keys, IServerApplicationHost host, ILibraryMonitor monitor, ILogger<SyncService> logger)
+    {
+        _client = client;
+        _links = links;
+        _keys = keys;
+        _host = host;
+        _monitor = monitor;
+        _logger = logger;
+    }
+
+    public bool IsRunning => _gate.CurrentCount == 0;
+
+    public SyncReport? LastReport { get; private set; }
+
+    public string ServerUrl
+    {
+        get
+        {
+            var configured = Plugin.Instance!.Configuration.ServerUrl?.Trim();
+            if (!string.IsNullOrEmpty(configured))
+            {
+                return configured.TrimEnd('/');
+            }
+
+            // Jellyfin reports the address of a network card, which changes with containers and VPNs.
+            // The loopback address does not.
+            var local = new UriBuilder(_host.GetApiUrlForLocalAccess(allowHttps: false)) { Host = "127.0.0.1" };
+            return local.Uri.AbsoluteUri.TrimEnd('/');
+        }
+    }
+
+    public string StreamUrl(TorBoxFile file) => ServerUrl + _links.PathFor(file);
+
+    private string ManifestPath => Path.Combine(_keys.Folder, "manifest.json");
+
+    public async Task DownloadAsync(TorBoxFile file, string path, CancellationToken cancellationToken)
+    {
+        var url = await _links.ResolveAsync(file.Kind, file.DownloadId, file.FileId, null, false, cancellationToken).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(path, await _download.GetByteArrayAsync(url, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<SyncReport> RunAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        var report = new SyncReport { StartedAt = DateTimeOffset.UtcNow };
+        try
+        {
+            await SyncAsync(report, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is TorBoxException || ex is IOException || ex is UnauthorizedAccessException)
+        {
+            report.Errors.Add(ex.Message);
+            _logger.LogWarning("TorBoxfin sync failed: {Message}", ex.Message);
+        }
+        finally
+        {
+            report.FinishedAt = DateTimeOffset.UtcNow;
+            LastReport = report;
+            _gate.Release();
+        }
+
+        return report;
+    }
+
+    private async Task SyncAsync(SyncReport report, CancellationToken cancellationToken)
+    {
+        var plugin = Plugin.Instance!;
+        var config = plugin.Configuration;
+        var files = (await _client.ListAsync(cancellationToken).ConfigureAwait(false))
+            .Where(f => f.Kind switch
+            {
+                DownloadKind.Torrent => config.IncludeTorrents,
+                DownloadKind.Usenet => config.IncludeUsenet,
+                _ => config.IncludeWebDownloads,
+            })
+            .ToList();
+        var plan = LibraryPlanner.Build(files, Math.Max(0, config.MinVideoSizeMb) * 1024L * 1024, config.DownloadSubtitles, config.WriteFileTree);
+        report.Downloads = files.Select(f => (f.Kind, f.DownloadId)).Distinct().Count();
+        report.Movies = plan.Movies;
+        report.Episodes = plan.Episodes;
+        if (plan.HiddenDuplicates > 0)
+        {
+            report.Warnings.Add($"{plan.HiddenDuplicates} episode(s) exist more than once on TorBox. The largest file is shown.");
+        }
+
+        var root = plugin.LibraryRoot;
+        Directory.CreateDirectory(root);
+        var manifest = Load();
+        if (manifest.Root != root)
+        {
+            // The folder was changed. What is in the old one stays there.
+            manifest = new Manifest { Root = root };
+        }
+
+        if (plan.Files.Count == 0 && manifest.Files.Count > 0)
+        {
+            report.Warnings.Add($"TorBox listed no videos, so the {manifest.Files.Count} existing files were kept. Remove the folder yourself if that is intended.");
+            return;
+        }
+
+        var wanted = new HashSet<string>(StringComparer.Ordinal);
+        var changed = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            foreach (var planned in plan.Files)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var path = Path.Combine(root, planned.Path);
+                if (!PathSafety.IsUnder(root, path))
+                {
+                    continue;
+                }
+
+                wanted.Add(planned.Path);
+                try
+                {
+                    if (await WriteAsync(planned, path, manifest, report, cancellationToken).ConfigureAwait(false))
+                    {
+                        changed.Add(ItemFolder(root, planned.Path));
+                        if (report.Added % 25 == 0)
+                        {
+                            Save(manifest);
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is TorBoxException || ex is IOException || ex is HttpRequestException)
+                {
+                    report.Errors.Add($"{planned.Path}: {(ex is HttpRequestException ? "download failed" : ex.Message)}");
+                }
+            }
+
+            var obsolete = manifest.Files.Keys.Concat(OwnStreamFiles(root)).Where(k => !wanted.Contains(k)).ToHashSet(StringComparer.Ordinal);
+            foreach (var gone in obsolete)
+            {
+                var path = Path.Combine(root, gone);
+                if (PathSafety.IsUnder(root, path) && File.Exists(path))
+                {
+                    File.Delete(path);
+                    report.Removed++;
+                    changed.Add(ItemFolder(root, gone));
+                    Prune(root, Path.GetDirectoryName(path));
+                }
+
+                manifest.Files.Remove(gone);
+            }
+        }
+        finally
+        {
+            Save(manifest);
+        }
+
+        foreach (var folder in changed)
+        {
+            _monitor.ReportFileSystemChanged(folder);
+        }
+
+        if (report.LibraryChanged)
+        {
+            _logger.LogInformation("TorBoxfin: {Added} added, {Removed} removed, {Movies} movies, {Episodes} episodes", report.Added, report.Removed, report.Movies, report.Episodes);
+        }
+    }
+
+    private async Task<bool> WriteAsync(PlannedFile planned, string path, Manifest manifest, SyncReport report, CancellationToken cancellationToken)
+    {
+        var source = planned.Source;
+        var stamp = planned.Subtitle ? $"{(int)source.Kind}/{source.DownloadId}/{source.FileId}/{source.Size}" : StreamUrl(source);
+        var known = manifest.Files.TryGetValue(planned.Path, out var old);
+        if (known && old == stamp && File.Exists(path))
+        {
+            report.Unchanged++;
+            return false;
+        }
+
+        if (!known && File.Exists(path) && !(planned.Subtitle ? new FileInfo(path).Length == source.Size : IsOwn(path)))
+        {
+            report.Warnings.Add($"Left '{planned.Path}' alone: a file with this name already exists.");
+            return false;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + ".part";
+        if (planned.Subtitle)
+        {
+            await DownloadAsync(source, temp, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            await File.WriteAllTextAsync(temp, stamp + "\n", cancellationToken).ConfigureAwait(false);
+        }
+
+        File.Move(temp, path, true);
+        manifest.Files[planned.Path] = stamp;
+        report.Added++;
+        return true;
+    }
+
+    /// <summary>A .strm carrying our signature was written by this server, even if the manifest was lost.</summary>
+    private bool IsOwn(string path)
+    {
+        var info = new FileInfo(path);
+        return info.LinkTarget is null && info.Length < 4096 && _links.TryRead(File.ReadAllText(path)) is not null;
+    }
+
+    private IEnumerable<string> OwnStreamFiles(string root)
+    {
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+        foreach (var top in new[] { LibraryPlanner.MoviesFolder, LibraryPlanner.ShowsFolder, LibraryPlanner.FilesFolder })
+        {
+            var folder = Path.Combine(root, top);
+            if (!Directory.Exists(folder))
+            {
+                continue;
+            }
+
+            foreach (var path in Directory.EnumerateFiles(folder, "*.strm", options).Where(IsOwn))
+            {
+                yield return Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+            }
+        }
+    }
+
+    /// <summary>The movie or show folder, so Jellyfin only rescans what changed.</summary>
+    private static string ItemFolder(string root, string relative)
+    {
+        var parts = relative.Split('/');
+        return parts.Length > 2 ? Path.Combine(root, parts[0], parts[1]) : Path.Combine(root, parts[0]);
+    }
+
+    private static void Prune(string root, string? folder)
+    {
+        // The top folders are library locations and stay.
+        while (folder is not null && PathSafety.IsUnder(root, folder) && Path.GetDirectoryName(folder) != root && !Directory.EnumerateFileSystemEntries(folder).Any())
+        {
+            Directory.Delete(folder);
+            folder = Path.GetDirectoryName(folder);
+        }
+    }
+
+    private Manifest Load()
+    {
+        try
+        {
+            return File.Exists(ManifestPath) ? JsonSerializer.Deserialize<Manifest>(File.ReadAllText(ManifestPath)) ?? new Manifest() : new Manifest();
+        }
+        catch (JsonException)
+        {
+            return new Manifest();
+        }
+    }
+
+    private void Save(Manifest manifest)
+    {
+        Directory.CreateDirectory(_keys.Folder);
+        File.WriteAllText(ManifestPath + ".tmp", JsonSerializer.Serialize(manifest));
+        File.Move(ManifestPath + ".tmp", ManifestPath, true);
+    }
+
+    private sealed class Manifest
+    {
+        public string Root { get; set; } = string.Empty;
+
+        public Dictionary<string, string> Files { get; set; } = new(StringComparer.Ordinal);
+    }
+}

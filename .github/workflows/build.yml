@@ -1,0 +1,51 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: "10.11"
+            dotnet: "9.0.x"
+          - abi: "12"
+            dotnet: "10.0.x"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: ${{ matrix.dotnet }}
+      - name: Build
+        run: dotnet publish src/Jellyfin.Plugin.TorBoxfin -c Release -p:JellyfinAbi=${{ matrix.abi }} -o publish
+      - name: Unit tests
+        if: matrix.abi == '12'
+        run: dotnet test tests/Unit
+      - name: End-to-end test
+        run: |
+          docker pull -q jellyfin/jellyfin:${{ matrix.abi == '12' && 'latest' || '10.11' }}
+          docker pull -q python:3.12-alpine
+          python3 tests/e2e/run.py --abi "${{ matrix.abi }}" --plugin-dir publish
+
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate scripts and manifest
+        run: |
+          python3 -m py_compile tools/package.py tests/e2e/run.py tests/e2e/fake_torbox.py
+          python3 -c "import json; json.load(open('manifest.json'))"
