@@ -2,6 +2,14 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## [1.1.0] - 2026-12-24
+
+- Add magnet, hoster and NZB links or `.torrent` and `.nzb` files to TorBox from the plugin page.
+- Downloads overview: in progress, failed, and leaving TorBox within seven days.
+- Checks every two minutes while something is downloading.
+- Title rules to rename or hide releases.
+- Large removals are held back for six hours, with a button to apply them at once. Can be switched off.
+
 ## [1.0.1] - 2026-12-24
 
 - Fixed: large libraries filled the Jellyfin log with network warnings during every sync.

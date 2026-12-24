@@ -31,7 +31,7 @@ public static class LibraryPlanner
 
     public static bool IsSubtitle(string name) => Subtitles.Contains(Path.GetExtension(name));
 
-    public static LibraryPlan Build(IEnumerable<TorBoxFile> files, long minVideoBytes, bool subtitles, bool fileTree)
+    public static LibraryPlan Build(IEnumerable<TorBoxFile> files, long minVideoBytes, bool subtitles, bool fileTree, IReadOnlyList<TitleRule>? rules = null)
     {
         var all = files.OrderBy(f => f.Kind).ThenBy(f => f.DownloadId).ThenBy(f => f.FileId).ToList();
         var videos = all.Where(f => IsVideo(f.Name) && f.Size >= minVideoBytes && !IsExtra(f)).ToList();
@@ -44,8 +44,16 @@ public static class LibraryPlanner
         var movieFilesPerDownload = new Dictionary<(DownloadKind, long), int>();
         var numbered = NumberedSeries(videos);
         var movieFiles = new List<TorBoxFile>();
+        rules ??= Array.Empty<TitleRule>();
         foreach (var file in videos)
         {
+            var rule = TitleRules.Find(rules, file);
+            if (rule is { Title: null })
+            {
+                // Hidden from the libraries; the file tree still mirrors TorBox.
+                continue;
+            }
+
             var name = Path.GetFileNameWithoutExtension(file.Name);
             var marker = ReleaseName.Episode(name, file.Path) ?? numbered.GetValueOrDefault(file);
             if (marker is null)
@@ -61,9 +69,15 @@ public static class LibraryPlanner
 
             // The download name is usually the clean one; scene file names are often abbreviated.
             var title = fromDownload.Title.Length > 1 ? fromDownload.Title : fromFile.Title;
+            var year = fromDownload.Year ?? fromFile.Year;
+            if (rule?.Title is { } fixedTitle)
+            {
+                (title, year) = (fixedTitle, rule.Year);
+            }
+
             if (title.Length > 0)
             {
-                episodes.Add((file, title, fromDownload.Year ?? fromFile.Year, marker));
+                episodes.Add((file, title, year, marker));
             }
         }
 
@@ -76,6 +90,11 @@ public static class LibraryPlanner
             if (best.Title.Length == 0)
             {
                 best = (Path.GetFileNameWithoutExtension(file.Name), best.Year);
+            }
+
+            if (TitleRules.Find(rules, file) is { Title: { } fixedTitle } rule)
+            {
+                best = (fixedTitle, rule.Year);
             }
 
             movies.Add((file, best.Title, best.Year));

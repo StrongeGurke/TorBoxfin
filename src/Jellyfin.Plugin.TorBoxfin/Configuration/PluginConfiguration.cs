@@ -28,6 +28,12 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public bool ReadMediaInfo { get; set; } = true;
 
+    /// <summary>One rule per line: "part of the name = Title (Year)", or "part of the name =" to hide it.</summary>
+    public string TitleRules { get; set; } = string.Empty;
+
+    /// <summary>Keep files for some hours when a large part of the library vanishes at once.</summary>
+    public bool ProtectRemovals { get; set; } = true;
+
     /// <summary>Address under which this server reaches itself. Empty: http://127.0.0.1 and Jellyfin's port.</summary>
     public string ServerUrl { get; set; } = string.Empty;
 }

@@ -63,6 +63,12 @@ public sealed class BackgroundSync : BackgroundService
             }
 
             var minutes = Math.Clamp(Plugin.Instance?.Configuration.RefreshMinutes ?? 15, 2, 1440);
+            // While something is downloading, look more often so it shows up soon after it is done.
+            if (_sync.Downloads.Any(d => d.Running))
+            {
+                minutes = Math.Min(minutes, 2);
+            }
+
             await _wake.WaitAsync(TimeSpan.FromMinutes(minutes), stoppingToken).ConfigureAwait(false);
         }
     }

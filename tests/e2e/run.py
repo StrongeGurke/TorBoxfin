@@ -235,6 +235,30 @@ def run(abi, plugin_dir, work, tag):
     ok("an empty list keeps the library", report["removed"] == 0 and report["warnings"], report)
     publish([movie, show])
 
+    for request in ({"Link": "magnet:?xt=urn:btih:0000"}, {"Link": "https://example.invalid/a.nzb"}, {"Link": "https://example.invalid/film.mkv"},
+                    {"FileName": "a.torrent", "FileData": "ZDQ6aW5mb2Vl"}):
+        jf.api("/TorBoxfin/Downloads", "POST", request)
+    ok("something that is no link is refused", jf.raw("/TorBoxfin/Downloads", "POST", {"Link": "file:///etc/passwd"})[0] == 400)
+
+    def running():
+        synced()
+        found = jf.api("/TorBoxfin/Downloads")
+        return found if found["runningCount"] == 4 else None
+
+    found = wait("the added downloads", running)
+    ok("added downloads show with their progress", sorted(r["type"] for r in found["running"]) == ["Torrent", "Torrent", "Usenet", "WebDl"] and found["running"][0]["progress"] == 40, found)
+
+    pack = download(4, "torrent", "Big.Pack.S01.720p", [("Big.Pack.S01E%02d.720p.mkv" % i, size, "video.mkv") for i in range(1, 26)])
+    publish([movie, show, pack])
+    wait("the large pack", lambda: synced()["episodes"] == 27)
+    publish([movie, show])
+    report = wait("the pack to vanish", lambda: (lambda r: r if r and r["episodes"] == 2 else None)(synced()))
+    ok("a large removal is held back", report["heldBack"] == 50 and report["removed"] == 0, report)
+    jf.api("/TorBoxfin/RemoveHeld", "POST")
+    wait("the confirmed removal", lambda: (lambda s: s["lastSync"] and s["lastSync"]["heldBack"] == 0 and s["lastSync"])(status()))
+    again = synced()
+    ok("it is removed once confirmed", again["heldBack"] == 0 and again["removed"] == 0, again)
+
     manifest = os.path.join(config, "plugins", "configurations", "TorBoxfin", "manifest.json")
     os.remove(manifest)
     report = wait("a sync without manifest", lambda: (lambda r: r if r and r["movies"] == 1 else None)(synced()))

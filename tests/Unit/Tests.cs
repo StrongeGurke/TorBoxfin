@@ -163,3 +163,74 @@ public class LinkAndListTests
         Assert.Null(MountSwitcher.Match(files, "Pack/E02.mkv", 10));
     }
 }
+
+public class NewFeatureTests
+{
+    private static TorBoxFile File(long download, string name, string path)
+        => new(DownloadKind.Torrent, download, 0, name, path, 2L << 30);
+
+    [Fact]
+    public void TitleRulesRenameAndHide()
+    {
+        var rules = TitleRules.Parse("# comment\nweird.name = Real Film (1999)\nhome video =\nx = ignored\nkimetsu = Demon Slayer (2019)");
+        Assert.Equal(3, rules.Count);
+        var plan = LibraryPlanner.Build(
+            new[]
+            {
+                File(1, "Weird.Name.1080p", "Weird.Name.1080p/Weird.Name.1080p.mkv"),
+                File(2, "My.Home.Video", "My.Home.Video/My.Home.Video.mkv"),
+                File(3, "Kimetsu.no.Yaiba.S01", "Kimetsu.no.Yaiba.S01/Kimetsu.no.Yaiba.S01E01.mkv"),
+            },
+            0,
+            false,
+            true,
+            rules);
+        var paths = plan.Files.Select(f => f.Path).ToList();
+        Assert.Contains("Movies/Real Film (1999)/Real Film (1999) - 1080p.strm", paths);
+        Assert.Contains(paths, p => p.StartsWith("Shows/Demon Slayer (2019)/Season 01/", StringComparison.Ordinal));
+        Assert.DoesNotContain(paths, p => p.StartsWith("Movies/", StringComparison.Ordinal) && p.Contains("Home", StringComparison.Ordinal));
+        Assert.Contains(paths, p => p.StartsWith("Files/My.Home.Video/", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("magnet:?xt=urn:btih:abc", null, DownloadKind.Torrent)]
+    [InlineData("https://indexer.example/get/release.nzb", null, DownloadKind.Usenet)]
+    [InlineData("https://indexer.example/api?t=get&id=1", null, DownloadKind.Usenet)]
+    [InlineData("https://indexer.example/dl/1", "usenet", DownloadKind.Usenet)]
+    [InlineData("https://hoster.example/file.mkv", null, DownloadKind.WebDl)]
+    public void AddDetectsKind(string link, string? type, DownloadKind kind)
+        => Assert.Equal(kind, AddInput.Read(link, null, null, type)!.Kind);
+
+    [Theory]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("just words")]
+    [InlineData("https://a.example/x\r\ny")]
+    public void AddRefusesOtherInput(string link) => Assert.Null(AddInput.Read(link, null, null, null));
+
+    [Fact]
+    public void AddTakesOnlyTorrentAndNzbFiles()
+    {
+        Assert.Equal(DownloadKind.Usenet, AddInput.Read(null, "a.NZB", Convert.ToBase64String(new byte[] { 1 }), null)!.Kind);
+        Assert.Null(AddInput.Read(null, "a.exe", Convert.ToBase64String(new byte[] { 1 }), null));
+        Assert.Null(AddInput.Read(null, "a.torrent", "not base64!", null));
+    }
+
+    [Fact]
+    public void DownloadStates()
+    {
+        using var doc = JsonDocument.Parse("""[{"id":1,"download_type":"usenet","name":"a","download_state":"failed (x)","download_present":false},{"id":2,"download_type":"torrent","name":"b","download_state":"downloading","progress":0.5,"eta":60,"download_present":false},{"id":3,"download_type":"torrent","name":"c","download_state":"cached","download_present":true,"expires_at":"2030-01-01T00:00:00Z"}]""");
+        var list = TorBoxClient.ParseDownloads(doc.RootElement).ToList();
+        Assert.True(list[0].Failed && !list[0].Running);
+        Assert.True(list[1].Running);
+        Assert.Equal(60, list[1].EtaSeconds);
+        Assert.True(!list[2].Running && list[2].ExpiresAt is not null);
+    }
+
+    [Fact]
+    public void LargeRemovals()
+    {
+        Assert.False(RemovalGuard.IsLarge(10, 12));
+        Assert.False(RemovalGuard.IsLarge(30, 1000));
+        Assert.True(RemovalGuard.IsLarge(50, 60));
+    }
+}

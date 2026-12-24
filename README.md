@@ -42,6 +42,10 @@ Your numbers depend on your server, your connection and the TorBox server neares
 - **Subtitles** that came with a download are copied next to the video.
 - **Torrents, usenet and web downloads**, each can be switched off.
 - **Keeps your history.** Coming from a mount? Links into it can be replaced with `.strm` files while watched marks, resume points, favorites and collections stay. With preview and undo.
+- **Add from Jellyfin.** Paste a magnet, hoster or NZB link, or pick a `.torrent` or `.nzb` file, on the plugin page.
+- **See what is going on.** Downloads in progress, failed ones and those TorBox is about to delete. While something downloads, the plugin checks every two minutes.
+- **Fix or hide titles** with one line per rule when a release name is read wrongly.
+- **Guards your library.** If a large part vanishes from TorBox at once, it is kept for six hours unless you confirm.
 - **For Sonarr and Radarr**, an optional folder tree that mirrors your TorBox downloads.
 - **No FUSE, no extra containers, no privileges.** One plugin, works in the official Jellyfin images.
 
@@ -49,7 +53,7 @@ Your numbers depend on your server, your connection and the TorBox server neares
 
 For every video TorBoxfin writes a tiny `.strm` file that points to the plugin itself, with a signature. When it is played, the plugin asks TorBox for a short-lived download link and passes the video through (default) or redirects the player to it. Your API key stays on your server and is never written into `.strm` files. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-TorBoxfin never adds, changes or deletes anything in your TorBox account.
+TorBoxfin adds something to your TorBox account only when an administrator presses **Add**. It never changes or deletes anything there.
 
 ## Requirements
 
@@ -64,6 +68,7 @@ Automatically tested on Linux with the official Docker images. Other platforms s
 - Each `.strm` file carries the server address. The default is `http://127.0.0.1:<port>`, so no port needs to be exposed. See the [FAQ](docs/FAQ.md) for reverse proxies and remote transcoding.
 - Keep **trickplay images** and **chapter image extraction** off for these libraries: they would download whole films. The **Add** button does this for you.
 - If TorBox returns an empty list, TorBoxfin keeps your library and shows a note instead of removing everything.
+- The **Add** box has no search on purpose: you bring your own links, and only for content you are allowed to download.
 - Disc images (`.iso`) and archives are not supported.
 
 ## Troubleshooting
@@ -74,7 +79,7 @@ Automatically tested on Linux with the official Docker images. Other platforms s
 | Something is missing | Videos below 50 MB and samples are ignored. Change the limit under **Settings**. TorBox must list the download as finished. |
 | A film shows no duration | Run the scheduled task **Read media info of TorBox files**. |
 | Playback stutters | Click **Test speed**. If it is below the film's bitrate, the connection is the limit. |
-| Wrong title or episode | File names decide. Fix it in Jellyfin with **Identify**, or open an issue with the file name. |
+| Wrong title or episode | File names decide. Add a rule under **Settings, Fix or hide titles**, or use Jellyfin's **Identify**. |
 
 ## Fair use of TorBox
 

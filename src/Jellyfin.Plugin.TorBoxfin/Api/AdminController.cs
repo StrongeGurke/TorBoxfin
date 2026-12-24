@@ -10,6 +10,8 @@ namespace Jellyfin.Plugin.TorBoxfin.Api;
 
 public sealed record KeyRequest(string? ApiKey);
 
+public sealed record AddRequest(string? Link, string? FileName, string? FileData, string? Password, string? Type);
+
 public sealed record DeviceRequest(string? DeviceCode);
 
 public sealed record SwitchRequest(string? Folder, string? Mount, bool Apply, string? Record);
@@ -21,6 +23,8 @@ public sealed record SwitchRequest(string? Folder, string? Mount, bool Apply, st
 [Produces(MediaTypeNames.Application.Json)]
 public class AdminController : ControllerBase
 {
+    private const int ExpiryDays = 7;
+
     private readonly KeyStore _keys;
     private readonly TorBoxClient _client;
     private readonly StreamLinks _links;
@@ -91,6 +95,7 @@ public class AdminController : ControllerBase
                 episodes = report.Episodes,
                 added = report.Added,
                 removed = report.Removed,
+                heldBack = report.HeldBack,
                 errors = report.Errors.Take(20),
                 warnings = report.Warnings.Take(20),
             },
@@ -124,6 +129,7 @@ public class AdminController : ControllerBase
     {
         _keys.SetApiKey(null);
         _links.Forget();
+        _sync.Forget();
         return Ok(new { message = "Disconnected. Your library files stay until you remove them." });
     }
 
@@ -183,6 +189,73 @@ public class AdminController : ControllerBase
 
         _background.Wake();
         return Accepted(new { message = "Sync started." });
+    }
+
+    /// <summary>Running and failed downloads, and those TorBox is about to delete.</summary>
+    [HttpGet("Downloads")]
+    public ActionResult<object> Downloads()
+    {
+        var all = _sync.Downloads;
+        var soon = DateTimeOffset.UtcNow.AddDays(ExpiryDays);
+        object Row(TorBoxDownload d) => new
+        {
+            name = d.Name,
+            type = d.Kind.ToString(),
+            state = d.State,
+            progress = Math.Round(d.Progress * 100),
+            size = d.Size,
+            speed = d.Speed,
+            eta = d.EtaSeconds,
+            expiresAt = d.ExpiresAt,
+        };
+        var expiring = all.Where(d => d.Ready && d.ExpiresAt is { } at && at < soon && at > DateTimeOffset.UtcNow).OrderBy(d => d.ExpiresAt).ToList();
+        var failed = all.Where(d => d.Failed).ToList();
+        var running = all.Where(d => d.Running).ToList();
+        return Ok(new
+        {
+            running = running.Take(50).Select(Row),
+            failed = failed.Take(50).Select(Row),
+            expiring = expiring.Take(50).Select(Row),
+            runningCount = running.Count,
+            failedCount = failed.Count,
+            expiringCount = expiring.Count,
+            expiryDays = ExpiryDays,
+        });
+    }
+
+    [HttpPost("Downloads")]
+    [RequestSizeLimit(16 * 1024 * 1024)]
+    public async Task<ActionResult<object>> Add([FromBody] AddRequest request, CancellationToken cancellationToken)
+    {
+        if (_keys.ApiKey is null)
+        {
+            return Conflict(new { message = "Connect TorBox first." });
+        }
+
+        if (AddInput.Read(request.Link, request.FileName, request.FileData, request.Type) is not { } input)
+        {
+            return BadRequest(new { message = "Paste a magnet link or an http(s) link, or choose a .torrent or .nzb file (up to 10 MB)." });
+        }
+
+        try
+        {
+            await _client.AddAsync(input.Kind, input.Link, input.File, input.FileName, request.Password, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TorBoxException ex)
+        {
+            return StatusCode(502, new { message = ex.Message });
+        }
+
+        _background.Wake();
+        return Ok(new { message = input.Kind switch { DownloadKind.Torrent => "Added as a torrent.", DownloadKind.Usenet => "Added as a usenet download.", _ => "Added as a web download." } + " It appears in the library once TorBox has it." });
+    }
+
+    [HttpPost("RemoveHeld")]
+    public ActionResult<object> RemoveHeld()
+    {
+        _sync.ConfirmRemovals();
+        _background.Wake();
+        return Accepted(new { message = "Removing." });
     }
 
     [HttpPost("Libraries")]

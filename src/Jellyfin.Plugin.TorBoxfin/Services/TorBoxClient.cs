@@ -17,7 +17,7 @@ public sealed class TorBoxException : Exception
     public HttpStatusCode? Status { get; }
 }
 
-/// <summary>The few parts of the official TorBox API (https://api-docs.torbox.app) that are needed here. Read only.</summary>
+/// <summary>The few parts of the official TorBox API (https://api-docs.torbox.app) that are needed here. </summary>
 public sealed class TorBoxClient
 {
     private const int PageSize = 1000;
@@ -52,8 +52,13 @@ public sealed class TorBoxClient
 
     /// <summary>Every finished file of the account. Throws instead of returning a partial list.</summary>
     public async Task<List<TorBoxFile>> ListAsync(CancellationToken cancellationToken)
+        => (await ListAllAsync(cancellationToken).ConfigureAwait(false)).Files;
+
+    /// <summary>The finished files and every download with its state, from one listing.</summary>
+    public async Task<(List<TorBoxFile> Files, List<TorBoxDownload> Downloads)> ListAllAsync(CancellationToken cancellationToken)
     {
         var files = new List<TorBoxFile>();
+        var downloads = new List<TorBoxDownload>();
         for (var offset = 0; ; offset += PageSize)
         {
             var data = await SendAsync(Get($"downloads/mylist?files=true&bypass_cache=true&limit={PageSize}&offset={offset}", Key), cancellationToken).ConfigureAwait(false);
@@ -63,24 +68,87 @@ public sealed class TorBoxClient
             }
 
             files.AddRange(Parse(data));
+            downloads.AddRange(ParseDownloads(data));
             if (data.GetArrayLength() < PageSize)
             {
-                return files;
+                return (files, downloads);
             }
         }
+    }
+
+    public static IEnumerable<TorBoxDownload> ParseDownloads(JsonElement list)
+    {
+        foreach (var item in list.EnumerateArray())
+        {
+            if (Kind(item) is not { } kind || !item.TryGetProperty("id", out var id) || !id.TryGetInt64(out var number))
+            {
+                continue;
+            }
+
+            yield return new TorBoxDownload(
+                kind,
+                number,
+                Text(item, "name") ?? number.ToString(),
+                Text(item, "download_state") ?? string.Empty,
+                Math.Clamp(Number(item, "progress") ?? 0, 0, 1),
+                (long)(Number(item, "size") ?? 0),
+                (long)(Number(item, "download_speed") ?? 0),
+                Number(item, "eta") is { } eta && eta > 0 ? (long)eta : null,
+                Flag(item, "download_present"),
+                DateTimeOffset.TryParse(Text(item, "expires_at"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var expires) ? expires : null);
+        }
+    }
+
+    /// <summary>Adds a magnet link, a link or a .torrent or .nzb file to the account.</summary>
+    public async Task AddAsync(DownloadKind kind, string? link, byte[]? file, string? fileName, string? password, CancellationToken cancellationToken)
+    {
+        var (route, field) = kind switch
+        {
+            DownloadKind.Torrent => ("torrents/createtorrent", "magnet"),
+            DownloadKind.Usenet => ("usenet/createusenetdownload", "link"),
+            _ => ("webdl/createwebdownload", "link"),
+        };
+        HttpContent content;
+        if (kind == DownloadKind.WebDl)
+        {
+            var fields = new Dictionary<string, string> { [field] = link ?? throw new TorBoxException("A web download needs a link.") };
+            if (!string.IsNullOrEmpty(password))
+            {
+                fields["password"] = password;
+            }
+
+            content = new FormUrlEncodedContent(fields);
+        }
+        else
+        {
+            var form = new MultipartFormDataContent();
+            if (file is not null)
+            {
+                form.Add(new ByteArrayContent(file), "file", fileName ?? "upload");
+            }
+            else
+            {
+                form.Add(new StringContent(link ?? throw new TorBoxException("There is nothing to add.")), field);
+            }
+
+            if (!string.IsNullOrEmpty(password) && kind == DownloadKind.Usenet)
+            {
+                form.Add(new StringContent(password), "password");
+            }
+
+            content = form;
+        }
+
+        var request = new HttpRequestMessage(HttpMethod.Post, _base + route) { Content = content };
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Key);
+        await SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
     public static IEnumerable<TorBoxFile> Parse(JsonElement list)
     {
         foreach (var item in list.EnumerateArray())
         {
-            DownloadKind? kind = Text(item, "download_type") switch
-            {
-                "torrent" => DownloadKind.Torrent,
-                "usenet" => DownloadKind.Usenet,
-                "webdl" => DownloadKind.WebDl,
-                _ => null,
-            };
+            var kind = Kind(item);
             if (kind is null || !Flag(item, "download_present") || !item.TryGetProperty("files", out var entries) || entries.ValueKind != JsonValueKind.Array)
             {
                 continue;
@@ -141,6 +209,17 @@ public sealed class TorBoxClient
             return null;
         }
     }
+
+    private static DownloadKind? Kind(JsonElement item) => Text(item, "download_type") switch
+    {
+        "torrent" => DownloadKind.Torrent,
+        "usenet" => DownloadKind.Usenet,
+        "webdl" => DownloadKind.WebDl,
+        _ => null,
+    };
+
+    private static double? Number(JsonElement element, string name)
+        => element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null;
 
     private HttpRequestMessage Get(string relative, string key)
     {

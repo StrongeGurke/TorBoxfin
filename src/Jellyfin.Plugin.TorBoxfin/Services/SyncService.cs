@@ -31,6 +31,16 @@ public sealed class SyncService
 
     public SyncReport? LastReport { get; private set; }
 
+    /// <summary>Every download of the account as of the last sync, finished or not.</summary>
+    public IReadOnlyList<TorBoxDownload> Downloads { get; private set; } = Array.Empty<TorBoxDownload>();
+
+    private volatile bool _removeNow;
+
+    /// <summary>The next sync removes what was held back.</summary>
+    public void ConfirmRemovals() => _removeNow = true;
+
+    public void Forget() => Downloads = Array.Empty<TorBoxDownload>();
+
     private string? _localUrl;
 
     public string ServerUrl
@@ -88,7 +98,9 @@ public sealed class SyncService
     {
         var plugin = Plugin.Instance!;
         var config = plugin.Configuration;
-        var files = (await _client.ListAsync(cancellationToken).ConfigureAwait(false))
+        var listing = await _client.ListAllAsync(cancellationToken).ConfigureAwait(false);
+        Downloads = listing.Downloads;
+        var files = listing.Files
             .Where(f => f.Kind switch
             {
                 DownloadKind.Torrent => config.IncludeTorrents,
@@ -96,7 +108,7 @@ public sealed class SyncService
                 _ => config.IncludeWebDownloads,
             })
             .ToList();
-        var plan = LibraryPlanner.Build(files, Math.Max(0, config.MinVideoSizeMb) * 1024L * 1024, config.DownloadSubtitles, config.WriteFileTree);
+        var plan = LibraryPlanner.Build(files, Math.Max(0, config.MinVideoSizeMb) * 1024L * 1024, config.DownloadSubtitles, config.WriteFileTree, TitleRules.Parse(config.TitleRules));
         report.Downloads = files.Select(f => (f.Kind, f.DownloadId)).Distinct().Count();
         report.Movies = plan.Movies;
         report.Episodes = plan.Episodes;
@@ -152,6 +164,32 @@ public sealed class SyncService
             }
 
             var obsolete = manifest.Files.Keys.Concat(OwnStreamFiles(root)).Where(k => !wanted.Contains(k)).ToHashSet(StringComparer.Ordinal);
+            // Removals that follow from a changed setting are intended.
+            var settings = string.Join('|', config.IncludeTorrents, config.IncludeUsenet, config.IncludeWebDownloads, config.MinVideoSizeMb, config.DownloadSubtitles, config.WriteFileTree, config.TitleRules);
+            var sameSettings = manifest.Settings is null || manifest.Settings == settings;
+            if (config.ProtectRemovals && !_removeNow && (sameSettings || manifest.HeldSince is not null) && RemovalGuard.IsLarge(obsolete.Count, manifest.Files.Count))
+            {
+                manifest.HeldSince ??= DateTimeOffset.UtcNow;
+                if (DateTimeOffset.UtcNow - manifest.HeldSince < RemovalGuard.Wait)
+                {
+                    report.HeldBack = obsolete.Count;
+                    report.Warnings.Add($"{obsolete.Count} files are missing on TorBox at once. They are kept for {RemovalGuard.Wait.TotalHours:0} hours in case this is a temporary fault. Use 'Remove them now' if you deleted them on purpose.");
+                    obsolete.Clear();
+                }
+            }
+
+            if (report.HeldBack == 0)
+            {
+                manifest.HeldSince = null;
+                _removeNow = false;
+            }
+
+            manifest.Settings = settings;
+            if (report.HeldBack > 0)
+            {
+                _logger.LogWarning("TorBoxfin: {Count} missing files are kept for now", report.HeldBack);
+            }
+
             foreach (var gone in obsolete)
             {
                 var path = Path.Combine(root, gone);
@@ -280,6 +318,10 @@ public sealed class SyncService
     private sealed class Manifest
     {
         public string Root { get; set; } = string.Empty;
+
+        public DateTimeOffset? HeldSince { get; set; }
+
+        public string? Settings { get; set; }
 
         public Dictionary<string, string> Files { get; set; } = new(StringComparer.Ordinal);
     }

@@ -3,6 +3,7 @@ import http.server, json, os, re, urllib.parse
 
 KEY = "e2e-key-0000000000000000"
 STATE = "/data/state.json"
+ADDED = []
 MEDIA = "/data/media"
 
 
@@ -23,7 +24,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def downloads(self):
         with open(STATE) as handle:
-            return json.load(handle)
+            return json.load(handle) + ADDED
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.headers.get("Authorization") != "Bearer " + KEY:
+            return self.send_json(None, 401, "The provided token is invalid.")
+        kinds = {"/v1/api/torrents/createtorrent": "torrent", "/v1/api/usenet/createusenetdownload": "usenet", "/v1/api/webdl/createwebdownload": "webdl"}
+        kind = kinds.get(urllib.parse.urlsplit(self.path).path)
+        if kind is None or not body:
+            return self.send_json(None, 404, "Not found.")
+        ADDED.append({"id": 900 + len(ADDED), "download_type": kind, "name": "Added " + kind, "download_state": "downloading",
+                      "progress": 0.4, "size": 1000000, "download_present": False, "files": []})
+        return self.send_json({})
 
     def do_HEAD(self):
         self.do_GET()

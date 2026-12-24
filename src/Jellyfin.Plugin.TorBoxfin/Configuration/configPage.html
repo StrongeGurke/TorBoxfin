@@ -77,7 +77,22 @@
                     <div class="tb-card"><h3>Speed</h3><div class="tb-big" id="tbSpeed">&ndash;</div><div class="tb-muted" id="tbSpeedText">From TorBox to this server.</div><div class="tb-row"><button type="button" class="tb-btn" id="tbTest">Test speed</button></div></div>
                 </div>
 
-                <section class="tb-card tb-hidden" id="tbProblems"><h3>Notes from the last sync</h3><ul class="tb-list" id="tbProblemList"></ul></section>
+                <section class="tb-card">
+                    <h3>Add to TorBox</h3>
+                    <p class="tb-muted">A magnet link, a file hoster link, an NZB link, or a .torrent or .nzb file. Only add what you have the right to download.</p>
+                    <div class="tb-row"><input class="tb-input" type="text" id="tbLink" autocomplete="off" spellcheck="false" placeholder="magnet:?xt=&hellip; or https://&hellip;" aria-label="Link"><select class="tb-btn" id="tbType" aria-label="Kind of link"><option value="">Detect</option><option value="usenet">NZB</option><option value="web">Web</option></select></div>
+                    <div class="tb-row"><input type="file" id="tbFile" accept=".torrent,.nzb" aria-label="Torrent or NZB file"><input class="tb-input" type="password" id="tbPassword" autocomplete="off" placeholder="Archive password (optional)" aria-label="Archive password"></div>
+                    <div class="tb-row"><button type="button" class="tb-btn tb-primary" id="tbAdd">Add</button><span class="tb-muted" id="tbAddMessage" role="status"></span></div>
+                </section>
+
+                <section class="tb-card tb-hidden" id="tbDownloads">
+                    <h3>Downloads</h3>
+                    <div id="tbRunningBox"><p class="tb-muted" id="tbRunningTitle"></p><ul class="tb-list" id="tbRunning"></ul></div>
+                    <details id="tbFailedBox"><summary id="tbFailedTitle"></summary><ul class="tb-list" id="tbFailed"></ul></details>
+                    <details id="tbExpiringBox"><summary id="tbExpiringTitle"></summary><ul class="tb-list" id="tbExpiring"></ul></details>
+                </section>
+
+                <section class="tb-card tb-hidden" id="tbProblems"><h3>Notes from the last sync</h3><ul class="tb-list" id="tbProblemList"></ul><div class="tb-row tb-hidden" id="tbHeld"><button type="button" class="tb-btn" id="tbRemoveHeld">Remove them now</button></div></section>
 
                 <form id="tbForm" class="tb-card">
                     <h3>Settings</h3>
@@ -93,10 +108,18 @@
                     <div class="inputContainer"><input is="emby-input" type="number" id="tbMinutes" min="2" max="1440" label="Check TorBox every (minutes)"></div>
                     <div class="inputContainer"><input is="emby-input" type="number" id="tbMinSize" min="0" max="10000" label="Ignore videos smaller than (MB)"></div>
                     <details>
+                        <summary>Fix or hide titles</summary>
+                        <div class="inputContainer"><textarea class="tb-input" id="tbRules" rows="5" style="width:100%" spellcheck="false" aria-label="Title rules" placeholder="kimetsu no yaiba = Demon Slayer (2019)&#10;some.home.video ="></textarea><div class="fieldDescription">One rule per line: <code>part of the name = Title (Year)</code>. Leave the right side empty to hide it from the libraries. Dots and spaces count the same.</div></div>
+                    </details>
+                    <details>
                         <summary>Advanced</summary>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label><input is="emby-checkbox" type="checkbox" id="tbTree"><span>Also write a file tree for Sonarr, Radarr and scripts</span></label>
                             <div class="fieldDescription">A <code>Files</code> folder that mirrors your TorBox downloads with .strm files. Do not add it to a Jellyfin library.</div>
+                        </div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label><input is="emby-checkbox" type="checkbox" id="tbProtect"><span>Wait before removing large parts of the library</span></label>
+                            <div class="fieldDescription">If much of the library disappears from TorBox at once, keep it for 6 hours in case it is a temporary fault.</div>
                         </div>
                         <div class="inputContainer"><input is="emby-input" type="text" id="tbRoot" label="Library folder"><div class="fieldDescription">Empty: <code id="tbDefaultRoot"></code></div></div>
                         <div class="inputContainer"><input is="emby-input" type="text" id="tbServer" label="Server address in .strm files"><div class="fieldDescription">Empty: <code id="tbDefaultServer"></code>. Only change this if another server does your transcoding.</div></div>
@@ -199,13 +222,37 @@
             list.textContent = '';
             notes.forEach(function (note) { list.appendChild(el('li', '', note)); });
             show('tbProblems', notes.length > 0);
+            show('tbHeld', !!(last && last.heldBack));
             $('tbVersion').textContent = s.version;
             $('tbDefaultRoot').textContent = s.libraryRoot;
             $('tbDefaultServer').textContent = s.defaultServerUrl;
         }
 
+        function size(bytes) { return bytes > 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.round(bytes / 1e6) + ' MB'; }
+        function fill(id, rows, text) {
+            var list = $(id);
+            list.textContent = '';
+            rows.forEach(function (row) { list.appendChild(el('li', '', text(row))); });
+        }
+
+        function downloads() {
+            return call('GET', 'Downloads').then(function (d) {
+                show('tbDownloads', d.runningCount + d.failedCount + d.expiringCount > 0);
+                show('tbRunningBox', d.runningCount > 0);
+                show('tbFailedBox', d.failedCount > 0);
+                show('tbExpiringBox', d.expiringCount > 0);
+                $('tbRunningTitle').textContent = d.runningCount + ' in progress';
+                $('tbFailedTitle').textContent = d.failedCount + ' failed';
+                $('tbExpiringTitle').textContent = d.expiringCount + ' leave TorBox within ' + d.expiryDays + ' days';
+                fill('tbRunning', d.running, function (r) { return r.name + ' \u2013 ' + r.progress + '% of ' + size(r.size) + (r.speed ? ', ' + size(r.speed) + '/s' : '') + (r.eta ? ', ' + Math.ceil(r.eta / 60) + ' min left' : '') + ' (' + r.state + ')'; });
+                fill('tbFailed', d.failed, function (r) { return r.name + ' \u2013 ' + r.state; });
+                fill('tbExpiring', d.expiring, function (r) { return r.name + ' \u2013 ' + new Date(r.expiresAt).toLocaleDateString(); });
+            }, function () {});
+        }
+
         function refresh() {
             clearTimeout(timer);
+            downloads();
             return call('GET', 'Status?account=' + !accountShown).then(function (s) {
                 // Rebuilding the folder rows would drop what is being typed.
                 if (!$('tbFolders').contains(document.activeElement)) { render(s); }
@@ -225,6 +272,8 @@
                 $('tbSubs').checked = c.DownloadSubtitles;
                 $('tbMediaInfo').checked = c.ReadMediaInfo;
                 $('tbTree').checked = c.WriteFileTree;
+                $('tbRules').value = c.TitleRules || '';
+                $('tbProtect').checked = c.ProtectRemovals;
                 $('tbMinutes').value = c.RefreshMinutes;
                 $('tbMinSize').value = c.MinVideoSizeMb;
                 $('tbRoot').value = c.LibraryRoot || '';
@@ -242,6 +291,8 @@
                 c.DownloadSubtitles = $('tbSubs').checked;
                 c.ReadMediaInfo = $('tbMediaInfo').checked;
                 c.WriteFileTree = $('tbTree').checked;
+                c.TitleRules = $('tbRules').value;
+                c.ProtectRemovals = $('tbProtect').checked;
                 c.RefreshMinutes = parseInt($('tbMinutes').value, 10) || 15;
                 c.MinVideoSizeMb = parseInt($('tbMinSize').value, 10) || 0;
                 c.LibraryRoot = $('tbRoot').value.trim();
@@ -295,6 +346,31 @@
                 say('tbSpeedText', r.seekSeconds < 0.1 ? 'A seek takes under 0.1 s' : 'A seek takes ' + r.seekSeconds + ' s');
                 $('tbTest').disabled = false;
             }, function (e) { say('tbSpeedText', e.message, true); $('tbTest').disabled = false; });
+        });
+
+        function add(body) {
+            $('tbAdd').disabled = true;
+            say('tbAddMessage', 'Sending to TorBox');
+            call('POST', 'Downloads', body).then(function (r) {
+                $('tbAdd').disabled = false;
+                $('tbLink').value = $('tbFile').value = $('tbPassword').value = '';
+                say('tbAddMessage', r.message);
+                setTimeout(refresh, 3000);
+            }, function (e) { $('tbAdd').disabled = false; say('tbAddMessage', e.message, true); });
+        }
+
+        $('tbAdd').addEventListener('click', function () {
+            var file = $('tbFile').files[0];
+            var body = { Link: $('tbLink').value, Type: $('tbType').value, Password: $('tbPassword').value };
+            if (!file) { add(body); return; }
+            if (file.size > 10 * 1024 * 1024) { say('tbAddMessage', 'The file is larger than 10 MB.', true); return; }
+            var reader = new FileReader();
+            reader.onload = function () { body.FileName = file.name; body.FileData = String(reader.result).split(',')[1]; add(body); };
+            reader.readAsDataURL(file);
+        });
+
+        $('tbRemoveHeld').addEventListener('click', function () {
+            if (window.confirm('Remove the missing files from the library now?')) { call('POST', 'RemoveHeld').then(function () { setTimeout(refresh, 1500); }, function (e) { say('tbConnectMessage', e.message, true); }); }
         });
 
         function switchRun(apply) {
