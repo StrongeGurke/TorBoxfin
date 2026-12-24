@@ -11,6 +11,8 @@ KEY = "e2e-key-0000000000000000"
 GUID = "7d3f6c2a-5b19-4e8e-9a43-1c0e2f9b8d51"
 IMAGES = {"12": "jellyfin/jellyfin:latest", "10.11": "jellyfin/jellyfin:10.11"}
 PASSWORD = uuid.uuid4().hex
+# Irregular on purpose: guessing every few seconds would miss them.
+KEYFRAMES = [0, 4.5, 11.25, 13, 21.75, 30.5, 34, 43.25, 50, 56.5]
 
 
 def docker(*args, **kwargs):
@@ -78,18 +80,19 @@ def download(identifier, kind, name, files):
             "files": [{"id": i, "name": name + "/" + path, "size": size, "blob": blob} for i, (path, size, blob) in enumerate(files)]}
 
 
-def run(abi, plugin_dir, work, tag):
-    data, config, links, mount = (os.path.join(work, x) for x in ("data", "config", "links", "mount"))
+def run(abi, plugin_dir, work, tag, keep=False):
+    data, config, links, mount, cache = (os.path.join(work, x) for x in ("data", "config", "links", "mount", "cache"))
     media = os.path.join(data, "media")
     plugin = os.path.join(config, "plugins", "TorBoxfin_1.0.0")
-    for folder in (media, plugin, links, mount):
+    for folder in (media, plugin, links, mount, cache):
         os.makedirs(folder, exist_ok=True)
     shutil.copy(os.path.join(plugin_dir, "Jellyfin.Plugin.TorBoxfin.dll"), plugin)
     image = IMAGES[abi]
 
     docker("run", "--rm", "-v", media + ":/out", "--entrypoint", "/usr/lib/jellyfin-ffmpeg/ffmpeg", image,
            "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24", "-f", "lavfi", "-i", "sine=frequency=440",
-           "-t", "60", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "/out/video.mkv")
+           "-t", "60", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-vf", "noise=alls=20:allf=t", "-b:v", "700k", "-preset", "veryfast", "-g", "1000", "-sc_threshold", "0",
+           "-force_key_frames", ",".join(map(str, KEYFRAMES)), "-c:a", "aac", "/out/video.mkv")
     with open(os.path.join(media, "sub.srt"), "w") as handle:
         handle.write("1\n00:00:01,000 --> 00:00:03,000\nHello\n")
     with open(os.path.join(media, "video.mkv"), "rb") as handle:
@@ -123,7 +126,7 @@ def run(abi, plugin_dir, work, tag):
            "-v", HERE + ":/app:ro", "python:3.12-alpine", "python3", "-I", "/app/fake_torbox.py")
     docker("run", "-d", "--name", tag + "-jf", "--network", tag, "-p", "127.0.0.1::8096", "--user", "%d:%d" % (os.getuid(), os.getgid()),
            "-e", "TORBOXFIN_API_BASE=http://fake:8000", "-v", config + ":/config", "-v", links + ":/links", "-v", mount + ":/mnt/torbox:ro",
-           "--tmpfs", "/cache:mode=1777", image)
+           "-v", cache + ":/cache", image)
     jf = Jellyfin("http://" + docker("port", tag + "-jf", "8096/tcp").splitlines()[0])
 
     print("Jellyfin " + abi)
@@ -141,7 +144,7 @@ def run(abi, plugin_dir, work, tag):
 
     path = "/Plugins/%s/Configuration" % GUID
     settings = jf.api(path)
-    settings.update(MinVideoSizeMb=0, WriteFileTree=True, ReadMediaInfo=False, RefreshMinutes=1440)
+    settings.update(MinVideoSizeMb=0, WriteFileTree=True, ReadMediaInfo=False, RefreshMinutes=1440, InstantStart=False)
     jf.api(path, "POST", settings)
 
     ok("a wrong key is refused", jf.raw("/TorBoxfin/Key", "POST", {"ApiKey": "wrong"})[0] == 400)
@@ -183,12 +186,74 @@ def run(abi, plugin_dir, work, tag):
     ok("HEAD reports the size", code == 200 and int(headers["content-length"]) == size, headers)
 
     address = urllib.parse.urlsplit(info["Path"])
-    signed = address.path + "?" + address.query
+    signed = address.path
+    signature = signed.split("/")[-2]
+    old = signed.replace("/" + signature, "") + "?sig=" + signature
     code, headers, _ = jf.raw(signed, token=False)
     ok("the .strm address redirects to TorBox", code == 302 and "/cdn/" in headers["location"], (code, headers))
-    ok("a changed signature is refused", jf.raw(signed[:-4] + "0000", token=False)[0] == 404)
+    ok("a changed signature is refused", jf.raw(signed.replace(signature, "0" * 32), token=False)[0] == 404)
+    ok("addresses from version 1.1 still work", jf.raw(old, token=False)[0] == 302 and jf.raw(old[:-4] + "0000", token=False)[0] == 404)
+    strm = os.path.join(config, *film["Path"].split("/")[2:])
+    with open(strm) as handle:
+        modern = handle.read()
+    times = os.stat(strm)
+    with open(strm, "w") as handle:
+        handle.write(modern.replace(signed, old))
+    report = synced()
+    with open(strm) as handle:
+        ok("a sync leaves old addresses alone", old in handle.read() and report["removed"] == 0 and not report["errors"], report)
+    with open(strm, "w") as handle:
+        handle.write(modern)
+    os.utime(strm, ns=(times.st_atime_ns, times.st_mtime_ns))
+
+    def inside(address, *options):
+        return subprocess.run(["docker", "exec", tag + "-jf", "curl", "-s", *options, "http://127.0.0.1:8096" + address], check=True, capture_output=True).stdout
+
+    ok("this server itself gets the bytes, not a redirect", inside(signed) == video and inside(old) == video)
+    open(os.path.join(data, "flaky"), "w").close()
+    ok("a film survives broken connections", jf.raw(stream)[2] == video and inside(signed) == video)
+    code, _, body = jf.raw(stream, headers={"Range": "bytes=1000-%d" % (size - 1000)})
+    ok("so does a jump into the film", code == 206 and body == video[1000:size - 999], (code, len(body)))
+    os.remove(os.path.join(data, "flaky"))
+
+    # What a browser does: it cannot play MKV, so Jellyfin repackages the film for it.
+    browser = {"MaxStreamingBitrate": 120000000, "DeviceProfile": {"MaxStreamingBitrate": 120000000, "DirectPlayProfiles": [], "TranscodingProfiles": [
+        {"Container": "ts", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac", "Protocol": "hls", "Context": "Streaming"}],
+        "SubtitleProfiles": [{"Format": "vtt", "Method": "External"}]}}
+    repackaged = jf.api("/Items/%s/PlaybackInfo?userId=%s" % (film["Id"], jf.user), "POST", browser)["MediaSources"][0]["TranscodingUrl"]
+    code, _, body = jf.raw(repackaged)
+    main = next(line for line in body.decode().splitlines() if line and not line.startswith("#"))
+    code, _, body = jf.raw("/Videos/%s/%s" % (film["Id"], main))
+    at, cuts = 0.0, []
+    for line in body.decode().splitlines():
+        if line.startswith("#EXTINF:"):
+            at += float(line[8:].split(",")[0])
+            cuts.append(at)
+    ok("skipping is exact when a film is repackaged", code == 200 and len(cuts) > 4 and all(min(abs(c - k) for k in KEYFRAMES) < 0.05 for c in cuts[:-1]), (cuts, main.replace(jf.token, "")))
     ok("downloading needs a login", jf.raw("/Items/%s/Download" % film["Id"], token=False)[0] == 401)
-    ok("downloading gives the video", jf.raw("/Items/%s/Download" % film["Id"])[2] == video)
+    code, headers, body = jf.raw("/Items/%s/Download" % film["Id"])
+    ok("downloading gives the video under its name", body == video and "Sintel (2010) - 1080p BluRay.mkv" in headers.get("content-disposition", ""), headers)
+    code, _, body = jf.raw("/Items/%s/Download" % film["Id"], headers={"Range": "bytes=5000-5999"})
+    ok("a download can be resumed", code == 206 and body == video[5000:6000], (code, len(body)))
+
+    settings["InstantStart"] = True
+    jf.api(path, "POST", settings)
+    episode = items("Episode")[1]
+    before = jf.api("/TorBoxfin/Stats")
+    jf.api("/Items/%s?userId=%s" % (episode["Id"], jf.user))
+    wait("the prepared episode", lambda: jf.api("/TorBoxfin/Stats")["cacheBytes"] == size, 30)
+    _, _, body = jf.raw("/Videos/%s/stream?static=true&mediaSourceId=%s" % (episode["Id"], episode["MediaSources"][0]["Id"]))
+    after = jf.api("/TorBoxfin/Stats")
+    ok("opening a page prepares the film", body == video and after["fromCache"] - before["fromCache"] >= size, (before, after))
+    ok("the live view shows real names", all(".mkv" in s["name"] for s in after["streams"]) and after["streams"], after)
+    jf.api("/TorBoxfin/ClearCache", "POST")
+    ok("the cache can be emptied", jf.api("/TorBoxfin/Stats")["cacheBytes"] == 0)
+    ok("live numbers need an administrator", jf.raw("/TorBoxfin/Stats", token=False)[0] == 401)
+
+    if keep:
+        with open(os.path.join(work, "kept.json"), "w", opener=lambda p, f: os.open(p, f, 0o600)) as handle:
+            json.dump({"url": jf.base, "user": "admin", "password": PASSWORD}, handle)
+        return
 
     guest = jf.api("/Users/New", "POST", {"Name": "guest", "Password": PASSWORD})
     policy = dict(guest["Policy"], EnableAllFolders=False, EnabledFolders=[], EnableContentDownloading=True)
@@ -310,13 +375,17 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--abi", choices=IMAGES, default="12")
     parser.add_argument("--plugin-dir", required=True)
+    parser.add_argument("--keep", action="store_true", help="stop half way and leave the server running, to look at it")
     args = parser.parse_args()
     tag = "torboxfin-e2e-" + uuid.uuid4().hex[:8]
     work = tempfile.mkdtemp(prefix=tag)
     failed = True
     try:
-        run(args.abi, os.path.abspath(args.plugin_dir), work, tag)
+        run(args.abi, os.path.abspath(args.plugin_dir), work, tag, args.keep)
         failed = False
+        if args.keep:
+            print("Kept %s-jf, %s-fake and %s" % (tag, tag, work), flush=True)
+            os._exit(0)
         print("All end-to-end checks passed for Jellyfin " + args.abi)
     except Exception as error:
         if os.environ.get("GITHUB_ACTIONS"):

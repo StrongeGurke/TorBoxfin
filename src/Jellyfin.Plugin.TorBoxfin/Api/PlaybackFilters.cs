@@ -4,6 +4,7 @@ using System.Security.Claims;
 using Jellyfin.Plugin.TorBoxfin.Services;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Dto;
 using MediaBrowser.Model.MediaInfo;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -15,34 +16,82 @@ namespace Jellyfin.Plugin.TorBoxfin.Api;
 /// The .strm address is only reachable from the server, so players must ask Jellyfin for the
 /// stream instead of opening it themselves. That is still the original file, without transcoding.
 /// </summary>
-public sealed class PlaybackInfoFilter : IResultFilter
+public sealed class PlaybackInfoFilter : IAsyncResultFilter
 {
-    private readonly StreamLinks _links;
+    /// <summary>Longer than reading an index usually takes.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(3);
 
-    public PlaybackInfoFilter(StreamLinks links)
+    private readonly StreamLinks _links;
+    private readonly SeekIndexService _seekIndex;
+    private readonly ILibraryManager _libraryManager;
+
+    public PlaybackInfoFilter(StreamLinks links, SeekIndexService seekIndex, ILibraryManager libraryManager)
     {
         _links = links;
+        _seekIndex = seekIndex;
+        _libraryManager = libraryManager;
+    }
+
+    public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
+    {
+        if (context.Result is ObjectResult { Value: PlaybackInfoResponse response })
+        {
+            var indexes = new List<Task>();
+            foreach (var source in response.MediaSources)
+            {
+                if (_links.TryRead(source.Path) is null)
+                {
+                    continue;
+                }
+
+                source.SupportsDirectPlay = false;
+                source.IsRemote = false;
+
+                // Jellyfin needs the index only when it repackages the video for this player.
+                if (source.TranscodingUrl is not null && Guid.TryParse(source.Id, out var id) && _libraryManager.GetItemById(id) is { } item)
+                {
+                    indexes.Add(_seekIndex.EnsureAsync(item));
+                }
+            }
+
+            if (indexes.Count > 0)
+            {
+                await Task.WhenAny(Task.WhenAll(indexes), Task.Delay(Patience, context.HttpContext.RequestAborted)).ConfigureAwait(false);
+            }
+        }
+
+        await next().ConfigureAwait(false);
+    }
+}
+
+/// <summary>When somebody opens a film or episode, its start is loaded before they press play.</summary>
+public sealed class BrowseFilter : IResultFilter
+{
+    private readonly ILibraryManager _libraryManager;
+    private readonly PrefetchService _prefetch;
+
+    public BrowseFilter(ILibraryManager libraryManager, PrefetchService prefetch)
+    {
+        _libraryManager = libraryManager;
+        _prefetch = prefetch;
     }
 
     public void OnResultExecuting(ResultExecutingContext context)
     {
-        if (context.Result is not ObjectResult { Value: PlaybackInfoResponse response })
-        {
-            return;
-        }
-
-        foreach (var source in response.MediaSources)
-        {
-            if (_links.TryRead(source.Path) is not null)
-            {
-                source.SupportsDirectPlay = false;
-                source.IsRemote = false;
-            }
-        }
     }
 
     public void OnResultExecuted(ResultExecutedContext context)
     {
+        if (context.Result is not ObjectResult { Value: BaseItemDto dto }
+            || _libraryManager.GetItemById(dto.Id) is not { Path: { } path } item
+            || !path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var position = dto.UserData?.PlaybackPositionTicks ?? 0;
+        double? fraction = position > 0 && dto.RunTimeTicks > 0 ? (double)position / dto.RunTimeTicks.Value : null;
+        _ = Task.Run(() => _prefetch.PrepareAsync(item, fraction));
     }
 }
 
@@ -55,9 +104,11 @@ public sealed class DirectStreamFilter : IAsyncActionFilter
 {
     private readonly StreamLinks _links;
     private readonly ILibraryManager _libraryManager;
+    private readonly Relay _relay;
 
-    public DirectStreamFilter(StreamLinks links, ILibraryManager libraryManager)
+    public DirectStreamFilter(StreamLinks links, ILibraryManager libraryManager, Relay relay)
     {
+        _relay = relay;
         _links = links;
         _libraryManager = libraryManager;
     }
@@ -117,9 +168,10 @@ public sealed class DirectStreamFilter : IAsyncActionFilter
         }
 
         var name = new Uri(url.Trim()).AbsolutePath;
+        var saveAs = download ? Path.GetFileNameWithoutExtension(item.Path) + Path.GetExtension(name) : null;
         if (Plugin.Instance?.Configuration.DirectFromTorBox != true)
         {
-            return new RelayResult(_links, file, name);
+            return _relay.Answer(file, name, saveAs);
         }
 
         try
@@ -129,7 +181,7 @@ public sealed class DirectStreamFilter : IAsyncActionFilter
         }
         catch (TorBoxException)
         {
-            return new RelayResult(_links, file, name);
+            return _relay.Answer(file, name, saveAs);
         }
     }
 

@@ -82,6 +82,7 @@ public sealed class SyncService
         catch (Exception ex) when (ex is TorBoxException || ex is IOException || ex is UnauthorizedAccessException)
         {
             report.Errors.Add(ex.Message);
+            report.ListingFailed = ex is TorBoxException;
             _logger.LogWarning("TorBoxfin sync failed: {Message}", ex.Message);
         }
         finally
@@ -100,6 +101,7 @@ public sealed class SyncService
         var config = plugin.Configuration;
         var listing = await _client.ListAllAsync(cancellationToken).ConfigureAwait(false);
         Downloads = listing.Downloads;
+        _links.Remember(listing.Files);
         var files = listing.Files
             .Where(f => f.Kind switch
             {
@@ -225,7 +227,7 @@ public sealed class SyncService
         var source = planned.Source;
         var stamp = planned.Subtitle ? $"{(int)source.Kind}/{source.DownloadId}/{source.FileId}/{source.Size}" : StreamUrl(source);
         var known = manifest.Files.TryGetValue(planned.Path, out var old);
-        if (known && old == stamp && File.Exists(path))
+        if (known && (old == stamp || (!planned.Subtitle && _links.Modern(old) == stamp)) && File.Exists(path))
         {
             report.Unchanged++;
             return false;

@@ -26,6 +26,16 @@ public class PluginConfiguration : BasePluginConfiguration
     /// <summary>Players fetch the film from TorBox themselves instead of through this server.</summary>
     public bool DirectFromTorBox { get; set; }
 
+    /// <summary>Keep the parts a player asks for first on this server.</summary>
+    public bool InstantStart { get; set; } = true;
+
+    public int StartCacheGb { get; set; } = 2;
+
+    public bool PreloadNextEpisode { get; set; } = true;
+
+    /// <summary>Language of the settings page: auto, en or de.</summary>
+    public string UiLanguage { get; set; } = "auto";
+
     public bool ReadMediaInfo { get; set; } = true;
 
     /// <summary>One rule per line: "part of the name = Title (Year)", or "part of the name =" to hide it.</summary>

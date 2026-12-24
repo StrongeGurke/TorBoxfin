@@ -14,16 +14,23 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<KeyStore>();
         serviceCollection.AddSingleton<TorBoxClient>();
         serviceCollection.AddSingleton<StreamLinks>();
+        serviceCollection.AddSingleton<StartCache>();
+        serviceCollection.AddSingleton<LiveStreams>();
+        serviceCollection.AddSingleton<Relay>();
+        serviceCollection.AddSingleton<SeekIndexService>();
         serviceCollection.AddSingleton<SyncService>();
         serviceCollection.AddSingleton<MediaLibrary>();
         serviceCollection.AddSingleton<LibrarySetup>();
         serviceCollection.AddSingleton<MountSwitcher>();
         serviceCollection.AddSingleton<BackgroundSync>();
         serviceCollection.AddHostedService(provider => provider.GetRequiredService<BackgroundSync>());
+        serviceCollection.AddSingleton<PrefetchService>();
+        serviceCollection.AddHostedService(provider => provider.GetRequiredService<PrefetchService>());
         serviceCollection.Configure<MvcOptions>(options =>
         {
             options.Filters.Add<PlaybackInfoFilter>();
             options.Filters.Add<DirectStreamFilter>();
+            options.Filters.Add<BrowseFilter>();
         });
     }
 }

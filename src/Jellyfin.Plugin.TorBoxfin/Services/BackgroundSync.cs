@@ -1,3 +1,5 @@
+using Jellyfin.Database.Implementations.Entities;
+using MediaBrowser.Model.Activity;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -9,11 +11,15 @@ public sealed class BackgroundSync : BackgroundService
     private readonly SyncService _sync;
     private readonly MediaLibrary _media;
     private readonly KeyStore _keys;
+    private readonly PrefetchService _prefetch;
+    private readonly IActivityManager _activity;
     private readonly ILogger<BackgroundSync> _logger;
     private readonly SemaphoreSlim _wake = new(0, 1);
 
-    public BackgroundSync(SyncService sync, MediaLibrary media, KeyStore keys, ILogger<BackgroundSync> logger)
+    public BackgroundSync(SyncService sync, MediaLibrary media, KeyStore keys, PrefetchService prefetch, IActivityManager activity, ILogger<BackgroundSync> logger)
     {
+        _prefetch = prefetch;
+        _activity = activity;
         _sync = sync;
         _media = media;
         _keys = keys;
@@ -32,6 +38,28 @@ public sealed class BackgroundSync : BackgroundService
         }
     }
 
+    /// <summary>Tells the administrator in Jellyfin's activity log when TorBox stopped working, once.</summary>
+    private async Task ReportAsync(SyncReport report)
+    {
+        if (!report.ListingFailed)
+        {
+            _failures = 0;
+            return;
+        }
+
+        // Three in a row, so that a short outage is not reported.
+        if (++_failures == 3)
+        {
+            await _activity.CreateAsync(new ActivityLog("TorBoxfin cannot reach your TorBox account", "TorBoxfin", Guid.Empty)
+            {
+                ShortOverview = report.Errors.FirstOrDefault() ?? "See the TorBoxfin page.",
+                LogSeverity = LogLevel.Warning,
+            }).ConfigureAwait(false);
+        }
+    }
+
+    private int _failures;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // Let Jellyfin finish starting.
@@ -44,6 +72,12 @@ public sealed class BackgroundSync : BackgroundService
                 if (Plugin.Instance is { } plugin && _keys.ApiKey is not null)
                 {
                     var report = await _sync.RunAsync(stoppingToken).ConfigureAwait(false);
+                    await ReportAsync(report).ConfigureAwait(false);
+                    if (report.Added > 0)
+                    {
+                        _prefetch.Refresh();
+                    }
+
                     newItems |= report.Added > 0;
                     if (newItems && plugin.Configuration.ReadMediaInfo)
                     {

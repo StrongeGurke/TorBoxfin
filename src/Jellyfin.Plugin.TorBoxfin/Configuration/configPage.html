@@ -36,6 +36,18 @@
         #TorBoxfinPage .tb-list { margin: 0.4em 0 0; padding-left: 1.2em; max-height: 14em; overflow: auto; word-break: break-word; }
         #TorBoxfinPage .tb-err { color: var(--tb-err); }
         #TorBoxfinPage details > summary { cursor: pointer; font-weight: 600; }
+        #TorBoxfinPage .tb-bar { height: 0.55em; border-radius: 99px; background: var(--tb-line); overflow: hidden; margin: 0.5em 0; }
+        #TorBoxfinPage .tb-bar > div { height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--tb-accent), var(--tb-accent2)); transition: width 0.6s ease; }
+        #TorBoxfinPage .tb-stream { padding: 0.5em 0; }
+        #TorBoxfinPage .tb-stream strong { overflow-wrap: anywhere; }
+        #TorBoxfinPage .tb-select { flex: 0 1 14em; }
+        #TorBoxfinPage .tb-select option { color: #111; background: #fff; }
+        @media (prefers-reduced-motion: reduce) { #TorBoxfinPage .tb-bar > div { transition: none; } }
+        #TorBoxfinPage form { max-width: none; }
+        #TorBoxfinPage textarea { box-sizing: border-box; max-width: 100%; }
+        #TorBoxfinPage .checkboxContainer { margin-bottom: 0.9em; }
+        #TorBoxfinPage details { margin: 0.8em 0; }
+        #TorBoxfinPage summary { margin-bottom: 0.6em; }
         #TorBoxfinPage .tb-hidden { display: none; }
         @media (max-width: 36em) { #TorBoxfinPage .tb-pill { margin-left: 0; } }
     </style>
@@ -78,6 +90,14 @@
                 </div>
 
                 <section class="tb-card">
+                    <h3>Now streaming</h3>
+                    <div id="tbLive"></div>
+                    <div class="tb-bar" id="tbCacheBar" role="img"><div id="tbCacheFill"></div></div>
+                    <div class="tb-muted" id="tbCacheText"></div>
+                    <div class="tb-row"><button type="button" class="tb-btn" id="tbClearCache">Empty cache</button></div>
+                </section>
+
+                <section class="tb-card">
                     <h3>Add to TorBox</h3>
                     <p class="tb-muted">A magnet link, a file hoster link, an NZB link, or a .torrent or .nzb file. Only add what you have the right to download.</p>
                     <div class="tb-row"><input class="tb-input" type="text" id="tbLink" autocomplete="off" spellcheck="false" placeholder="magnet:?xt=&hellip; or https://&hellip;" aria-label="Link"><select class="tb-btn" id="tbType" aria-label="Kind of link"><option value="">Detect</option><option value="usenet">NZB</option><option value="web">Web</option></select></div>
@@ -100,6 +120,12 @@
                         <label><input is="emby-checkbox" type="checkbox" id="tbDirect"><span>Play directly from TorBox</span></label>
                         <div class="fieldDescription">Off: the video passes through your server, so TorBox sees one address and every player works. On: players load from TorBox themselves and your server's bandwidth stays free.</div>
                     </div>
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label><input is="emby-checkbox" type="checkbox" id="tbInstant"><span>Instant start</span></label>
+                        <div class="fieldDescription">Keeps the parts a player asks for first on this server: what you are in the middle of, then favorites and new arrivals. Opening the page of a film prepares it too. Not used when players load directly from TorBox.</div>
+                    </div>
+                    <div class="inputContainer"><input is="emby-input" type="number" id="tbCacheGb" min="0" max="1000" label="Size of the start cache (GB)"></div>
+                    <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="tbNext"><span>Prepare the next episode while one plays</span></label></div>
                     <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="tbTorrents"><span>Show torrents</span></label></div>
                     <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="tbUsenet"><span>Show usenet downloads</span></label></div>
                     <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="tbWeb"><span>Show web downloads</span></label></div>
@@ -107,6 +133,7 @@
                     <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="tbMediaInfo"><span>Read media info after syncing</span></label></div>
                     <div class="inputContainer"><input is="emby-input" type="number" id="tbMinutes" min="2" max="1440" label="Check TorBox every (minutes)"></div>
                     <div class="inputContainer"><input is="emby-input" type="number" id="tbMinSize" min="0" max="10000" label="Ignore videos smaller than (MB)"></div>
+                    <div class="tb-row"><label for="tbLanguage">Language of this page</label><select class="tb-input tb-select" id="tbLanguage"><option value="auto">Automatic</option><option value="en">English</option><option value="de">Deutsch</option></select></div>
                     <details>
                         <summary>Fix or hide titles</summary>
                         <div class="inputContainer"><textarea class="tb-input" id="tbRules" rows="5" style="width:100%" spellcheck="false" aria-label="Title rules" placeholder="kimetsu no yaiba = Demon Slayer (2019)&#10;some.home.video ="></textarea><div class="fieldDescription">One rule per line: <code>part of the name = Title (Year)</code>. Leave the right side empty to hide it from the libraries. Dots and spaces count the same.</div></div>
@@ -151,30 +178,212 @@
         var $ = function (id) { return page.querySelector('#' + id); };
         var timer = null, poll = null, accountShown = false, record = null;
 
+        var DE = {
+            "Your TorBox library in Jellyfin. No mount, no downloads.": "Deine TorBox-Bibliothek in Jellyfin. Ohne Mount, ohne Downloads.",
+            "Loading": "Lädt",
+            "Connect TorBox": "TorBox verbinden",
+            "Disconnect": "Trennen",
+            "Sign in on TorBox's own website and approve a short code, or paste your API key.": "Melde dich auf der Website von TorBox an und bestätige einen kurzen Code oder füge deinen API-Schlüssel ein.",
+            "Sign in with TorBox": "Mit TorBox anmelden",
+            "Open TorBox to approve this code": "TorBox öffnen und den Code bestätigen",
+            "or paste your API key (torbox.app, Settings)": "oder API-Schlüssel einfügen (torbox.app, Einstellungen)",
+            "TorBox API key": "TorBox-API-Schlüssel",
+            "Connect": "Verbinden",
+            "Add to Jellyfin": "Zu Jellyfin hinzufügen",
+            "Add each folder to a library. Preview images and chapter images are switched off for it, they would download whole films.": "Füge jeden Ordner einer Bibliothek hinzu. Vorschau- und Kapitelbilder werden dafür abgeschaltet, weil sie ganze Filme laden würden.",
+            "Library": "Bibliothek",
+            "Not synced yet": "Noch nicht abgeglichen",
+            "Sync now": "Jetzt abgleichen",
+            "Media info": "Medieninfos",
+            "Duration and tracks are read after each sync.": "Dauer und Spuren werden nach jedem Abgleich gelesen.",
+            "Speed": "Tempo",
+            "From TorBox to this server.": "Von TorBox zu diesem Server.",
+            "Test speed": "Tempo testen",
+            "Now streaming": "Läuft gerade",
+            "Empty cache": "Cache leeren",
+            "Nothing is playing right now.": "Gerade wird nichts abgespielt.",
+            "{0} % loaded, {1} Mbit/s": "{0} % geladen, {1} Mbit/s",
+            "Start cache: {0} of {1}.": "Start-Cache: {0} von {1}.",
+            "The start cache is off.": "Der Start-Cache ist aus.",
+            "Preparing {0} more.": "{0} weitere werden vorbereitet.",
+            "Since the server started: {0} from TorBox, {1} from the cache.": "Seit dem Serverstart: {0} von TorBox, {1} aus dem Cache.",
+            "Add to TorBox": "Zu TorBox hinzufügen",
+            "A magnet link, a file hoster link, an NZB link, or a .torrent or .nzb file. Only add what you have the right to download.": "Ein Magnet-Link, ein Link zu einem Filehoster, ein NZB-Link oder eine .torrent- oder .nzb-Datei. Füge nur hinzu, was du herunterladen darfst.",
+            "magnet:?xt=… or https://…": "magnet:?xt=… oder https://…",
+            "Kind of link": "Art des Links",
+            "Detect": "Erkennen",
+            "Torrent or NZB file": "Torrent- oder NZB-Datei",
+            "Archive password (optional)": "Archivpasswort (optional)",
+            "Archive password": "Archivpasswort",
+            "Add": "Hinzufügen",
+            "Notes from the last sync": "Hinweise vom letzten Abgleich",
+            "Remove them now": "Jetzt entfernen",
+            "Settings": "Einstellungen",
+            "Play directly from TorBox": "Direkt von TorBox abspielen",
+            "Off: the video passes through your server, so TorBox sees one address and every player works. On: players load from TorBox themselves and your server's bandwidth stays free.": "Aus: Das Video läuft über deinen Server, TorBox sieht nur eine Adresse und jeder Player funktioniert. An: Player laden selbst von TorBox und die Leitung deines Servers bleibt frei.",
+            "Instant start": "Sofortstart",
+            "Keeps the parts a player asks for first on this server: what you are in the middle of, then favorites and new arrivals. Opening the page of a film prepares it too. Not used when players load directly from TorBox.": "Hält die Teile, die ein Player zuerst braucht, auf diesem Server: erst Angefangenes, dann Favoriten und Neues. Auch das Öffnen einer Filmseite bereitet den Film vor. Entfällt, wenn Player direkt von TorBox laden.",
+            "Size of the start cache (GB)": "Größe des Start-Caches (GB)",
+            "Prepare the next episode while one plays": "Nächste Folge vorbereiten, während eine läuft",
+            "Show torrents": "Torrents anzeigen",
+            "Show usenet downloads": "Usenet-Downloads anzeigen",
+            "Show web downloads": "Web-Downloads anzeigen",
+            "Copy subtitle files": "Untertiteldateien kopieren",
+            "Read media info after syncing": "Medieninfos nach dem Abgleich lesen",
+            "Check TorBox every (minutes)": "TorBox prüfen alle (Minuten)",
+            "Ignore videos smaller than (MB)": "Videos ignorieren, die kleiner sind als (MB)",
+            "Language of this page": "Sprache dieser Seite",
+            "Automatic": "Automatisch",
+            "Fix or hide titles": "Titel korrigieren oder ausblenden",
+            "Title rules": "Titelregeln",
+            "Advanced": "Erweitert",
+            "One rule per line:": "Eine Regel pro Zeile:",
+            "part of the name = Title (Year)": "Teil des Namens = Titel (Jahr)",
+            ". Leave the right side empty to hide it from the libraries. Dots and spaces count the same.": ". Lass die rechte Seite leer, um es in den Bibliotheken auszublenden. Punkte und Leerzeichen zählen gleich.",
+            "A": "Der Ordner",
+            "· unofficial, not affiliated with TorBox or Jellyfin ·": "· inoffiziell, nicht verbunden mit TorBox oder Jellyfin ·",
+            "folder that mirrors your TorBox downloads with .strm files. Do not add it to a Jellyfin library.": "bildet deine TorBox-Downloads mit .strm-Dateien ab. Füge ihn keiner Jellyfin-Bibliothek hinzu.",
+            "Also write a file tree for Sonarr, Radarr and scripts": "Zusätzlich einen Dateibaum für Sonarr, Radarr und Skripte schreiben",
+            "Wait before removing large parts of the library": "Warten, bevor große Teile der Bibliothek entfernt werden",
+            "If much of the library disappears from TorBox at once, keep it for 6 hours in case it is a temporary fault.": "Verschwindet auf einmal viel aus TorBox, bleibt es 6 Stunden erhalten, falls es nur eine Störung ist.",
+            "Library folder": "Bibliotheksordner",
+            "Server address in .strm files": "Serveradresse in .strm-Dateien",
+            "Empty:": "Leer:",
+            ". Only change this if another server does your transcoding.": ". Nur ändern, wenn ein anderer Server transkodiert.",
+            "Save": "Speichern",
+            "Switching from a mounted TorBox (rclone and similar)?": "Umstieg von einem eingehängten TorBox (rclone und ähnliche)?",
+            "If your library folders hold links into a mounted TorBox, this replaces every link with a .strm of the same name. Watch history and collections stay. Every change is recorded and can be undone. Preview first.": "Enthalten deine Bibliotheksordner Links in ein eingehängtes TorBox, wird jeder Link durch eine gleichnamige .strm-Datei ersetzt. Wiedergabeverlauf und Sammlungen bleiben. Jede Änderung wird aufgezeichnet und lässt sich rückgängig machen. Sieh dir zuerst die Vorschau an.",
+            "Folder with the links, e.g. /media/shows": "Ordner mit den Links, z. B. /media/shows",
+            "Folder with links": "Ordner mit Links",
+            "Mount folder, e.g. /media/torbox": "Mount-Ordner, z. B. /media/torbox",
+            "Mount folder": "Mount-Ordner",
+            "Preview": "Vorschau",
+            "Replace links": "Links ersetzen",
+            "Undo": "Rückgängig",
+            "Help and source code": "Hilfe und Quellcode",
+            "The server did not answer.": "Der Server hat nicht geantwortet.",
+            "Request failed.": "Anfrage fehlgeschlagen.",
+            "Not connected": "Nicht verbunden",
+            "Syncing": "Gleicht ab",
+            "Needs attention": "Braucht Aufmerksamkeit",
+            "Connected": "Verbunden",
+            "Connected.": "Verbunden.",
+            ", paid until {0}": ", bezahlt bis {0}",
+            "{0} plan": "Tarif {0}",
+            "{0} is in the library “{1}”": "{0} ist in der Bibliothek „{1}“",
+            "Library for {0}": "Bibliothek für {0}",
+            "Add {0}": "{0} hinzufügen",
+            "Not synced since the server started": "Seit dem Serverstart nicht abgeglichen",
+            "{0} movies, {1} episodes from {2} downloads, {3}": "Filme: {0}, Folgen: {1}, Downloads: {2}, {3}",
+            "Reading duration and tracks": "Dauer und Spuren werden gelesen",
+            "{0} could not be read": "{0} nicht lesbar",
+            "Downloads": "Downloads",
+            "{0} in progress": "{0} laufen",
+            "{0} failed": "{0} fehlgeschlagen",
+            "{0} leave TorBox within {1} days": "{0} verlassen TorBox innerhalb von {1} Tagen",
+            "{0} % of {1}": "{0} % von {1}",
+            ", {0} min left": ", noch {0} min",
+            "Disconnect TorBox? Playback stops working until you connect again.": "TorBox trennen? Die Wiedergabe funktioniert erst nach erneutem Verbinden wieder.",
+            "Remove the missing files from the library now?": "Die fehlenden Dateien jetzt aus der Bibliothek entfernen?",
+            "Replace the links now?": "Links jetzt ersetzen?",
+            "A seek takes under 0.1 s": "Ein Sprung dauert unter 0,1 s",
+            "A seek takes {0} s": "Ein Sprung dauert {0} s",
+            "Testing": "Teste",
+            "Replaced {0} videos and {1} subtitles, restored {2} watch states.": "{0} Videos und {1} Untertitel ersetzt, {2} Wiedergabestände wiederhergestellt.",
+            "Found {0} links. Can replace {1} videos and {2} subtitles.": "{0} Links gefunden. {1} Videos und {2} Untertitel lassen sich ersetzen.",
+            "{0} stay as they are:": "{0} bleiben, wie sie sind:",
+            "{0} links are back.": "{0} Links sind wieder da.",
+            "Saved.": "Gespeichert.",
+            "Saving failed.": "Speichern fehlgeschlagen.",
+            "Checking with TorBox": "Prüfe bei TorBox",
+            "Waiting for your approval": "Warte auf deine Bestätigung",
+            "The code expired. Start again.": "Der Code ist abgelaufen. Starte neu.",
+            "Sending to TorBox": "Sende an TorBox",
+            "The file is larger than 10 MB.": "Die Datei ist größer als 10 MB.",
+            "Replacing links, this can take a while": "Ersetze Links, das kann etwas dauern",
+            "Looking for links": "Suche Links",
+            "Disconnected. Your library files stay until you remove them.": "Getrennt. Die Bibliotheksdateien bleiben, bis du sie entfernst.",
+            "Added. Jellyfin is scanning now.": "Hinzugefügt. Jellyfin durchsucht jetzt.",
+            "That does not look like a TorBox API key.": "Das sieht nicht wie ein TorBox-API-Schlüssel aus.",
+            "Connect TorBox first.": "Verbinde zuerst TorBox.",
+            "Sync the library first.": "Gleiche zuerst die Bibliothek ab.",
+            "TorBox asks to slow down. Try again in a minute.": "TorBox bittet um eine Pause. Versuche es in einer Minute erneut.",
+            "Paste a magnet link or an http(s) link, or choose a .torrent or .nzb file (up to 10 MB).": "Füge einen Magnet- oder http(s)-Link ein oder wähle eine .torrent- oder .nzb-Datei (bis 10 MB).",
+            "Added as a torrent. It appears in the library once TorBox has it.": "Als Torrent hinzugefügt. Erscheint in der Bibliothek, sobald TorBox fertig ist.",
+            "Added as a usenet download. It appears in the library once TorBox has it.": "Als Usenet-Download hinzugefügt. Erscheint in der Bibliothek, sobald TorBox fertig ist.",
+            "Added as a web download. It appears in the library once TorBox has it.": "Als Web-Download hinzugefügt. Erscheint in der Bibliothek, sobald TorBox fertig ist.",
+            "{0} episode(s) exist more than once on TorBox. The largest file is shown.": "{0} Folge(n) gibt es mehrfach auf TorBox. Gezeigt wird die größte Datei.",
+            "{0} files are missing on TorBox at once. They are kept for {1} hours in case this is a temporary fault. Use 'Remove them now' if you deleted them on purpose.": "{0} Dateien fehlen auf einmal bei TorBox. Sie bleiben {1} Stunden erhalten, falls es nur eine Störung ist. Hast du sie absichtlich gelöscht, nutze „Jetzt entfernen“."
+        };
+
+        function german() {
+            var chosen = $('tbLanguage').value;
+            return chosen === 'de' || (chosen !== 'en' && /^de/i.test(document.documentElement.lang || navigator.language || ''));
+        }
+
+        // Messages from the server carry their numbers already, so those are matched as patterns.
+        var PATTERNS = Object.keys(DE).filter(function (key) { return /^\{0\} (episode|files)/.test(key); }).map(function (key) {
+            return { test: new RegExp('^' + key.replace(/[.()]/g, '\\$&').replace(/\{\d\}/g, '(\\d+)') + '$'), text: DE[key] };
+        });
+
+        function t(text) {
+            var values = Array.prototype.slice.call(arguments, 1);
+            if (german()) {
+                if (DE[text]) { text = DE[text]; } else {
+                    PATTERNS.some(function (p) {
+                        var found = p.test.exec(text);
+                        if (found) { text = p.text; values = found.slice(1); }
+                        return found;
+                    });
+                }
+            }
+            return values.length ? text.replace(/\{(\d)\}/g, function (_, i) { return values[i]; }) : text;
+        }
+
+        // Fixed texts of the page. The English original stays attached, so switching back works.
+        function translate() {
+            var walker = document.createTreeWalker(page.querySelector('.tb'), NodeFilter.SHOW_TEXT);
+            var node;
+            while ((node = walker.nextNode())) {
+                var english = node.tbEnglish || node.textContent.trim();
+                if (DE[english]) {
+                    node.tbEnglish = english;
+                    node.textContent = node.textContent.replace(node.textContent.trim(), t(english));
+                }
+            }
+            Array.prototype.forEach.call(page.querySelectorAll('[placeholder], [aria-label], [label]'), function (item) {
+                ['placeholder', 'aria-label', 'label'].forEach(function (name) {
+                    var kept = 'data-en-' + name;
+                    var english = item.getAttribute(kept) || item.getAttribute(name);
+                    if (DE[english]) { item.setAttribute(kept, english); item.setAttribute(name, t(english)); }
+                });
+            });
+        }
+
         function call(method, path, body) {
             var options = { type: method, url: ApiClient.getUrl('TorBoxfin/' + path), dataType: 'json' };
             if (body) { options.data = JSON.stringify(body); options.contentType = 'application/json'; }
             return ApiClient.ajax(options).catch(function (error) {
-                if (!error || !error.json) { throw new Error('The server did not answer.'); }
-                return error.json().then(function (data) { throw new Error(data.message || 'Request failed.'); }, function () { throw new Error('Request failed (' + error.status + ').'); });
+                if (!error || !error.json) { throw new Error(t('The server did not answer.')); }
+                return error.json().then(function (data) { throw new Error(t(data.message || 'Request failed.')); }, function () { throw new Error(t('Request failed.') + ' (' + error.status + ')'); });
             });
         }
 
-        function say(id, text, bad) { var el = $(id); el.textContent = text || ''; el.classList.toggle('tb-err', !!bad); }
+        function say(id, text, bad) { var el = $(id); el.textContent = t(text || ''); el.classList.toggle('tb-err', !!bad); }
         function show(id, on) { $(id).classList.toggle('tb-hidden', !on); }
         function el(tag, className, text) { var node = document.createElement(tag); if (className) { node.className = className; } if (text) { node.textContent = text; } return node; }
 
         function render(s) {
             var state = $('tbState');
             var bad = s.lastSync && s.lastSync.errors.length;
-            state.textContent = !s.connected ? 'Not connected' : s.syncing ? 'Syncing' : bad ? 'Needs attention' : 'Connected';
+            state.textContent = t(!s.connected ? 'Not connected' : s.syncing ? 'Syncing' : bad ? 'Needs attention' : 'Connected');
             state.className = 'tb-pill' + (!s.connected ? '' : bad ? ' tb-bad' : ' tb-ok');
             show('tbConnected', s.connected);
             show('tbDisconnected', !s.connected);
             $('tbStep1').classList.toggle('tb-done', s.connected);
             if (s.account) {
-                var until = s.account.paidUntil ? ', paid until ' + new Date(s.account.paidUntil).toLocaleDateString() : '';
-                $('tbAccount').textContent = (s.account.email || 'Connected') + ' (' + s.account.plan + ' plan' + until + ')';
+                var until = s.account.paidUntil ? t(', paid until {0}', new Date(s.account.paidUntil).toLocaleDateString()) : '';
+                $('tbAccount').textContent = (s.account.email || t('Connected')) + ' (' + t('{0} plan', s.account.plan) + until + ')';
                 accountShown = true;
             } else if (s.accountError) {
                 say('tbConnectMessage', s.accountError, true);
@@ -187,13 +396,13 @@
                 var row = el('div', 'tb-row');
                 if (folder.library) {
                     added++;
-                    row.appendChild(el('span', '', '\u2713 ' + folder.name + ' is in the library \u201c' + folder.library + '\u201d'));
+                    row.appendChild(el('span', '', '\u2713 ' + t('{0} is in the library \u201c{1}\u201d', folder.name, folder.library)));
                 } else {
                     var input = el('input', 'tb-input');
                     var same = s.libraries.filter(function (l) { return l.type === folder.type; })[0];
                     input.value = same ? same.name : (folder.type === 'movies' ? 'Movies' : 'Shows');
-                    input.setAttribute('aria-label', 'Library for ' + folder.name);
-                    var button = el('button', 'tb-btn tb-primary', 'Add ' + folder.name);
+                    input.setAttribute('aria-label', t('Library for {0}', folder.name));
+                    var button = el('button', 'tb-btn tb-primary', t('Add {0}', folder.name));
                     button.type = 'button';
                     button.disabled = !s.connected;
                     button.addEventListener('click', function () {
@@ -210,17 +419,17 @@
 
             $('tbItems').textContent = s.items;
             var last = s.lastSync;
-            $('tbSyncInfo').textContent = !last ? 'Not synced since the server started'
-                : last.movies + ' movies, ' + last.episodes + ' episodes from ' + last.downloads + ' downloads, ' + new Date(last.finishedAt).toLocaleTimeString();
+            $('tbSyncInfo').textContent = !last ? t('Not synced since the server started')
+                : t('{0} movies, {1} episodes from {2} downloads, {3}', last.movies, last.episodes, last.downloads, new Date(last.finishedAt).toLocaleTimeString());
             $('tbSync').disabled = !s.connected || s.syncing;
             var info = s.mediaInfo;
             $('tbInfo').textContent = info.running ? info.done + ' / ' + info.total : '\u2713';
-            $('tbInfoText').textContent = info.running ? 'Reading duration and tracks' : info.failed ? info.failed + ' could not be read' : 'Duration and tracks are read after each sync.';
+            $('tbInfoText').textContent = info.running ? t('Reading duration and tracks') : info.failed ? t('{0} could not be read', info.failed) : t('Duration and tracks are read after each sync.');
 
             var notes = last ? last.errors.concat(last.warnings) : [];
             var list = $('tbProblemList');
             list.textContent = '';
-            notes.forEach(function (note) { list.appendChild(el('li', '', note)); });
+            notes.forEach(function (note) { list.appendChild(el('li', '', t(note))); });
             show('tbProblems', notes.length > 0);
             show('tbHeld', !!(last && last.heldBack));
             $('tbVersion').textContent = s.version;
@@ -241,18 +450,45 @@
                 show('tbRunningBox', d.runningCount > 0);
                 show('tbFailedBox', d.failedCount > 0);
                 show('tbExpiringBox', d.expiringCount > 0);
-                $('tbRunningTitle').textContent = d.runningCount + ' in progress';
-                $('tbFailedTitle').textContent = d.failedCount + ' failed';
-                $('tbExpiringTitle').textContent = d.expiringCount + ' leave TorBox within ' + d.expiryDays + ' days';
-                fill('tbRunning', d.running, function (r) { return r.name + ' \u2013 ' + r.progress + '% of ' + size(r.size) + (r.speed ? ', ' + size(r.speed) + '/s' : '') + (r.eta ? ', ' + Math.ceil(r.eta / 60) + ' min left' : '') + ' (' + r.state + ')'; });
+                $('tbRunningTitle').textContent = t('{0} in progress', d.runningCount);
+                $('tbFailedTitle').textContent = t('{0} failed', d.failedCount);
+                $('tbExpiringTitle').textContent = t('{0} leave TorBox within {1} days', d.expiringCount, d.expiryDays);
+                fill('tbRunning', d.running, function (r) { return r.name + ' \u2013 ' + t('{0} % of {1}', r.progress, size(r.size)) + (r.speed ? ', ' + size(r.speed) + '/s' : '') + (r.eta ? t(', {0} min left', Math.ceil(r.eta / 60)) : '') + ' (' + r.state + ')'; });
                 fill('tbFailed', d.failed, function (r) { return r.name + ' \u2013 ' + r.state; });
                 fill('tbExpiring', d.expiring, function (r) { return r.name + ' \u2013 ' + new Date(r.expiresAt).toLocaleDateString(); });
+            }, function () {});
+        }
+
+        function live() {
+            return call('GET', 'Stats').then(function (d) {
+                var box = $('tbLive');
+                box.textContent = '';
+                if (!d.streams.length) { box.appendChild(el('div', 'tb-muted', t('Nothing is playing right now.'))); }
+                d.streams.forEach(function (stream) {
+                    var percent = stream.size ? Math.min(100, Math.round(100 * stream.position / stream.size)) : 0;
+                    var row = el('div', 'tb-stream');
+                    row.appendChild(el('strong', '', stream.name));
+                    row.appendChild(el('div', 'tb-muted', t('{0} % loaded, {1} Mbit/s', percent, Math.round(stream.bytesPerSecond * 8 / 1e6))));
+                    var bar = el('div', 'tb-bar');
+                    bar.appendChild(el('div'));
+                    bar.firstChild.style.width = percent + '%';
+                    row.appendChild(bar);
+                    box.appendChild(row);
+                });
+                var full = d.cacheLimit ? Math.min(100, Math.round(100 * d.cacheBytes / d.cacheLimit)) : 0;
+                $('tbCacheFill').style.width = full + '%';
+                $('tbCacheBar').setAttribute('aria-label', t('Start cache: {0} of {1}.', size(d.cacheBytes), size(d.cacheLimit)));
+                say('tbCacheText', (d.cacheLimit ? t('Start cache: {0} of {1}.', size(d.cacheBytes), size(d.cacheLimit)) : t('The start cache is off.'))
+                    + (d.preparing ? ' ' + t('Preparing {0} more.', d.preparing) : '')
+                    + ' ' + t('Since the server started: {0} from TorBox, {1} from the cache.', size(d.fromTorBox), size(d.fromCache)));
+                $('tbClearCache').disabled = !d.cacheBytes;
             }, function () {});
         }
 
         function refresh() {
             clearTimeout(timer);
             downloads();
+            live();
             return call('GET', 'Status?account=' + !accountShown).then(function (s) {
                 // Rebuilding the folder rows would drop what is being typed.
                 if (!$('tbFolders').contains(document.activeElement)) { render(s); }
@@ -271,6 +507,11 @@
                 $('tbWeb').checked = c.IncludeWebDownloads;
                 $('tbSubs').checked = c.DownloadSubtitles;
                 $('tbMediaInfo').checked = c.ReadMediaInfo;
+                $('tbInstant').checked = c.InstantStart;
+                $('tbCacheGb').value = c.StartCacheGb;
+                $('tbNext').checked = c.PreloadNextEpisode;
+                $('tbLanguage').value = c.UiLanguage || 'auto';
+                translate();
                 $('tbTree').checked = c.WriteFileTree;
                 $('tbRules').value = c.TitleRules || '';
                 $('tbProtect').checked = c.ProtectRemovals;
@@ -290,6 +531,10 @@
                 c.IncludeWebDownloads = $('tbWeb').checked;
                 c.DownloadSubtitles = $('tbSubs').checked;
                 c.ReadMediaInfo = $('tbMediaInfo').checked;
+                c.InstantStart = $('tbInstant').checked;
+                c.StartCacheGb = Math.min(1000, Math.max(0, parseInt($('tbCacheGb').value, 10) || 0));
+                c.PreloadNextEpisode = $('tbNext').checked;
+                c.UiLanguage = $('tbLanguage').value;
                 c.WriteFileTree = $('tbTree').checked;
                 c.TitleRules = $('tbRules').value;
                 c.ProtectRemovals = $('tbProtect').checked;
@@ -331,7 +576,7 @@
         });
 
         $('tbDisconnect').addEventListener('click', function () {
-            if (!window.confirm('Disconnect TorBox? Playback stops working until you connect again.')) { return; }
+            if (!window.confirm(t('Disconnect TorBox? Playback stops working until you connect again.'))) { return; }
             accountShown = false;
             call('DELETE', 'Key').then(function (r) { say('tbConnectMessage', r.message); refresh(); });
         });
@@ -343,7 +588,7 @@
             say('tbSpeedText', 'Testing');
             call('POST', 'SpeedTest').then(function (r) {
                 $('tbSpeed').textContent = r.megabitPerSecond + ' Mbit/s';
-                say('tbSpeedText', r.seekSeconds < 0.1 ? 'A seek takes under 0.1 s' : 'A seek takes ' + r.seekSeconds + ' s');
+                say('tbSpeedText', r.seekSeconds < 0.1 ? 'A seek takes under 0.1 s' : t('A seek takes {0} s', r.seekSeconds));
                 $('tbTest').disabled = false;
             }, function (e) { say('tbSpeedText', e.message, true); $('tbTest').disabled = false; });
         });
@@ -369,8 +614,11 @@
             reader.readAsDataURL(file);
         });
 
+        $('tbClearCache').addEventListener('click', function () { call('POST', 'ClearCache').then(live, function (e) { say('tbCacheText', e.message, true); }); });
+        $('tbLanguage').addEventListener('change', function () { translate(); refresh(); });
+
         $('tbRemoveHeld').addEventListener('click', function () {
-            if (window.confirm('Remove the missing files from the library now?')) { call('POST', 'RemoveHeld').then(function () { setTimeout(refresh, 1500); }, function (e) { say('tbConnectMessage', e.message, true); }); }
+            if (window.confirm(t('Remove the missing files from the library now?'))) { call('POST', 'RemoveHeld').then(function () { setTimeout(refresh, 1500); }, function (e) { say('tbConnectMessage', e.message, true); }); }
         });
 
         function switchRun(apply) {
@@ -380,8 +628,8 @@
             call('POST', 'Switch', body).then(function (r) {
                 $('tbPreview').disabled = false;
                 $('tbApply').disabled = apply || !r.matched;
-                say('tbSwitch', (apply ? 'Replaced ' : 'Found ' + r.links + ' links. Can replace ') + r.matched + ' videos and ' + r.subtitles + ' subtitles'
-                    + (apply ? ', restored ' + r.watchStates + ' watch states.' : '.') + (r.unmatched ? ' ' + r.unmatched + ' stay as they are:' : ''));
+                say('tbSwitch', (apply ? t('Replaced {0} videos and {1} subtitles, restored {2} watch states.', r.matched, r.subtitles, r.watchStates)
+                    : t('Found {0} links. Can replace {1} videos and {2} subtitles.', r.links, r.matched, r.subtitles)) + (r.unmatched ? ' ' + t('{0} stay as they are:', r.unmatched) : ''));
                 var list = $('tbUnmatched');
                 list.textContent = '';
                 r.unmatchedNames.forEach(function (name) { list.appendChild(el('li', '', name)); });
@@ -391,9 +639,9 @@
         }
 
         $('tbPreview').addEventListener('click', function () { switchRun(false); });
-        $('tbApply').addEventListener('click', function () { if (window.confirm('Replace the links now?')) { switchRun(true); } });
+        $('tbApply').addEventListener('click', function () { if (window.confirm(t('Replace the links now?'))) { switchRun(true); } });
         $('tbUndo').addEventListener('click', function () {
-            call('POST', 'Switch/Undo', { Record: record }).then(function (r) { say('tbSwitch', r.restored + ' links are back.'); show('tbUndo', false); }, function (e) { say('tbSwitch', e.message, true); });
+            call('POST', 'Switch/Undo', { Record: record }).then(function (r) { say('tbSwitch', t('{0} links are back.', r.restored)); show('tbUndo', false); }, function (e) { say('tbSwitch', e.message, true); });
         });
 
         page.addEventListener('pageshow', function () { accountShown = false; load(); refresh(); });

@@ -46,6 +46,9 @@ public sealed class SyncReport
     /// <summary>Files that would be removed, but are kept for now because so many vanished at once.</summary>
     public int HeldBack { get; set; }
 
+    /// <summary>TorBox did not answer, or refused the key.</summary>
+    public bool ListingFailed { get; set; }
+
     public List<string> Errors { get; } = new();
 
     public List<string> Warnings { get; } = new();

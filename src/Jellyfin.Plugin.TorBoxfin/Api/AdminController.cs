@@ -34,9 +34,15 @@ public class AdminController : ControllerBase
     private readonly LibrarySetup _setup;
     private readonly MountSwitcher _switcher;
     private readonly ILibraryManager _libraryManager;
+    private readonly StartCache _cache;
+    private readonly LiveStreams _live;
+    private readonly PrefetchService _prefetch;
 
-    public AdminController(KeyStore keys, TorBoxClient client, StreamLinks links, SyncService sync, BackgroundSync background, MediaLibrary media, LibrarySetup setup, MountSwitcher switcher, ILibraryManager libraryManager)
+    public AdminController(KeyStore keys, TorBoxClient client, StreamLinks links, SyncService sync, BackgroundSync background, MediaLibrary media, LibrarySetup setup, MountSwitcher switcher, ILibraryManager libraryManager, StartCache cache, LiveStreams live, PrefetchService prefetch)
     {
+        _cache = cache;
+        _live = live;
+        _prefetch = prefetch;
         _keys = keys;
         _client = client;
         _links = links;
@@ -78,7 +84,7 @@ public class AdminController : ControllerBase
             accountError,
             syncing = _sync.IsRunning,
             mediaInfo = new { running = _media.MediaInfo.Running, done = _media.MediaInfo.Done, total = _media.MediaInfo.Total, failed = _media.MediaInfo.Failed },
-            items = _media.Items(plugin.LibraryRoot).Count,
+            items = _media.Count(plugin.LibraryRoot),
             libraryRoot = plugin.LibraryRoot,
             defaultServerUrl = _sync.ServerUrl,
             folders = new[] { (Name: LibraryPlanner.MoviesFolder, Type: "movies"), (Name: LibraryPlanner.ShowsFolder, Type: "tvshows") }.Select(f =>
@@ -130,6 +136,7 @@ public class AdminController : ControllerBase
         _keys.SetApiKey(null);
         _links.Forget();
         _sync.Forget();
+        _cache.Clear();
         return Ok(new { message = "Disconnected. Your library files stay until you remove them." });
     }
 
@@ -248,6 +255,25 @@ public class AdminController : ControllerBase
 
         _background.Wake();
         return Ok(new { message = input.Kind switch { DownloadKind.Torrent => "Added as a torrent.", DownloadKind.Usenet => "Added as a usenet download.", _ => "Added as a web download." } + " It appears in the library once TorBox has it." });
+    }
+
+    /// <summary>What is being streamed right now, and how much the cache saved.</summary>
+    [HttpGet("Stats")]
+    public ActionResult<object> Stats() => Ok(new
+    {
+        streams = _live.Active().Select(s => new { name = s.Name, size = s.Size, position = s.Position, bytesPerSecond = s.BytesPerSecond }),
+        fromTorBox = _live.FromTorBox,
+        fromCache = _live.FromCache,
+        cacheBytes = _cache.Bytes,
+        cacheLimit = _cache.Limit,
+        preparing = _prefetch.Pending,
+    });
+
+    [HttpPost("ClearCache")]
+    public ActionResult<object> ClearCache()
+    {
+        _cache.Clear();
+        return Ok(new { message = "The cache is empty." });
     }
 
     [HttpPost("RemoveHeld")]

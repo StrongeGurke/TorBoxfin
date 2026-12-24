@@ -5,6 +5,8 @@ KEY = "e2e-key-0000000000000000"
 STATE = "/data/state.json"
 ADDED = []
 MEDIA = "/data/media"
+# While this file exists, every connection breaks after the first part.
+FLAKY = "/data/flaky"
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -84,8 +86,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         with open(path, "rb") as handle:
             handle.seek(start)
             left = end - start + 1
+            keep = left - 600000 if os.path.exists(FLAKY) else 0
             try:
                 while left:
+                    if left <= keep:
+                        self.close_connection = True
+                        return
                     block = handle.read(min(left, 65536))
                     self.wfile.write(block)
                     left -= len(block)

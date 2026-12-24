@@ -16,13 +16,16 @@ public sealed class MediaLibrary
     private readonly IFileSystem _fileSystem;
     private readonly ILogger<MediaLibrary> _logger;
     private readonly StreamLinks _links;
+    private readonly SeekIndexService _seekIndex;
+    private (string Root, int Count, DateTime At) _counted = (string.Empty, 0, DateTime.MinValue);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _done;
     private int _total;
     private int _failed;
 
-    public MediaLibrary(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MediaLibrary> logger, StreamLinks links)
+    public MediaLibrary(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MediaLibrary> logger, StreamLinks links, SeekIndexService seekIndex)
     {
+        _seekIndex = seekIndex;
         _libraryManager = libraryManager;
         _fileSystem = fileSystem;
         _logger = logger;
@@ -43,25 +46,19 @@ public sealed class MediaLibrary
             IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Video, BaseItemKind.MusicVideo, BaseItemKind.Audio },
             IsVirtualItem = false,
             Recursive = true,
-        }).Where(i => i.Path is not null && (i.Path.StartsWith(prefix, StringComparison.Ordinal) || PointsHere(i.Path))).ToList();
+        }).Where(i => i.Path is not null && (i.Path.StartsWith(prefix, StringComparison.Ordinal) || _links.LinkOf(i) is not null)).ToList();
     }
 
-    private bool PointsHere(string path)
+    /// <summary>For the settings page, which asks every few seconds.</summary>
+    public int Count(string root)
     {
-        if (!path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase))
+        var counted = _counted;
+        if (counted.Root != root || DateTime.UtcNow - counted.At > TimeSpan.FromSeconds(30))
         {
-            return false;
+            _counted = counted = (root, Items(root).Count, DateTime.UtcNow);
         }
 
-        try
-        {
-            var file = new FileInfo(path);
-            return file.Exists && file.Length <= 4096 && _links.TryRead(File.ReadAllText(path)) is not null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
+        return counted.Count;
     }
 
     /// <summary>
@@ -78,7 +75,8 @@ public sealed class MediaLibrary
 
         try
         {
-            var missing = Items(root).Where(i => i.RunTimeTicks is null or <= 0).ToList();
+            var items = Items(root);
+            var missing = items.Where(i => i.RunTimeTicks is null or <= 0).ToList();
             _total = missing.Count;
             _done = 0;
             _failed = 0;
@@ -114,10 +112,39 @@ public sealed class MediaLibrary
             {
                 _logger.LogInformation("TorBoxfin read media info of {Count} items, {Failed} without result", _total, _failed);
             }
+
+            await ReadSeekIndexesAsync(items, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>One after the other and only once per film, so that skipping is exact from the first play.</summary>
+    private async Task ReadSeekIndexesAsync(List<BaseItem> items, CancellationToken cancellationToken)
+    {
+        int read = 0, failures = 0;
+        foreach (var item in items.Where(_seekIndex.IsMissing))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (await _seekIndex.EnsureAsync(item).ConfigureAwait(false))
+            {
+                read++;
+                failures = 0;
+            }
+            else if (++failures >= 3)
+            {
+                // TorBox is down or asks to slow down. The next round continues.
+                break;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
+        }
+
+        if (read > 0)
+        {
+            _logger.LogInformation("TorBoxfin read the seek index of {Count} items", read);
         }
     }
 }
