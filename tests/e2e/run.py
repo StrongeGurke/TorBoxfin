@@ -276,6 +276,10 @@ def main():
         run(args.abi, os.path.abspath(args.plugin_dir), work, tag)
         failed = False
         print("All end-to-end checks passed for Jellyfin " + args.abi)
+    except Exception as error:
+        if os.environ.get("GITHUB_ACTIONS"):
+            print("::error title=End-to-end test, Jellyfin %s::%s" % (args.abi, str(error).replace("\n", " ")[:900]))
+        raise
     finally:
         if failed:
             logs = subprocess.run(["docker", "logs", "--tail", "300", tag + "-jf"], capture_output=True, text=True).stdout
