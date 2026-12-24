@@ -2,6 +2,11 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## [1.0.1] - 2026-12-24
+
+- Fixed: large libraries filled the Jellyfin log with network warnings during every sync.
+- Fixed: the media info progress on the plugin page stayed at zero during background runs.
+
 ## [1.0.0] - 2026-12-24
 
 First release.

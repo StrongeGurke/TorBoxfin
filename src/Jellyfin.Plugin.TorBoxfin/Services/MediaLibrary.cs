@@ -106,7 +106,8 @@ public sealed class MediaLibrary
                     _logger.LogWarning("TorBoxfin could not read media info of {Name}: {Message}", item.Name, ex.Message);
                 }
 
-                progress?.Report(100.0 * Interlocked.Increment(ref _done) / _total);
+                var done = Interlocked.Increment(ref _done);
+                progress?.Report(100.0 * done / _total);
             }).ConfigureAwait(false);
 
             if (_total > 0)

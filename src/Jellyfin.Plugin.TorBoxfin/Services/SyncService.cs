@@ -31,6 +31,8 @@ public sealed class SyncService
 
     public SyncReport? LastReport { get; private set; }
 
+    private string? _localUrl;
+
     public string ServerUrl
     {
         get
@@ -43,7 +45,8 @@ public sealed class SyncService
 
             // Jellyfin reports the address of a network card, which changes with containers and VPNs.
             // The loopback address does not.
-            var local = new UriBuilder(_host.GetApiUrlForLocalAccess(allowHttps: false)) { Host = "127.0.0.1" };
+            // Jellyfin may log a warning on every call, and this runs once per file: ask only once.
+            var local = new UriBuilder(_localUrl ??= _host.GetApiUrlForLocalAccess(allowHttps: false)) { Host = "127.0.0.1" };
             return local.Uri.AbsoluteUri.TrimEnd('/');
         }
     }
