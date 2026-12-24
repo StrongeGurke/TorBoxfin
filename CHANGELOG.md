@@ -9,7 +9,7 @@ First release.
 - Sign in with a TorBox device code or an API key.
 - Torrents, usenet and web downloads as film and series libraries made of `.strm` files.
 - Playback relayed through Jellyfin, or redirected straight to TorBox.
-- Media info read ahead of playback, subtitles copied next to the video.
+- Media info read ahead of playback for every item that points to the plugin, subtitles copied next to the video.
 - Switch from a mounted TorBox with preview, undo and kept watch history.
 - Optional file tree for Sonarr, Radarr and scripts.
 - Speed test.

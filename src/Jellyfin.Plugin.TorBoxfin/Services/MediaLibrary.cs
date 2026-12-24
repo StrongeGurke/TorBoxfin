@@ -15,20 +15,26 @@ public sealed class MediaLibrary
     private readonly ILibraryManager _libraryManager;
     private readonly IFileSystem _fileSystem;
     private readonly ILogger<MediaLibrary> _logger;
+    private readonly StreamLinks _links;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _done;
     private int _total;
     private int _failed;
 
-    public MediaLibrary(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MediaLibrary> logger)
+    public MediaLibrary(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MediaLibrary> logger, StreamLinks links)
     {
         _libraryManager = libraryManager;
         _fileSystem = fileSystem;
         _logger = logger;
+        _links = links;
     }
 
     public MediaInfoState MediaInfo => new(_gate.CurrentCount == 0, _done, _total, _failed);
 
+    /// <summary>
+    /// Items in the plugin's folders, and every other .strm that points here: those switched from a
+    /// mount, or imported by Sonarr and Radarr, live in folders of their own.
+    /// </summary>
     public List<BaseItem> Items(string root)
     {
         var prefix = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
@@ -37,7 +43,25 @@ public sealed class MediaLibrary
             IncludeItemTypes = new[] { BaseItemKind.Movie, BaseItemKind.Episode, BaseItemKind.Video, BaseItemKind.MusicVideo, BaseItemKind.Audio },
             IsVirtualItem = false,
             Recursive = true,
-        }).Where(i => i.Path is not null && i.Path.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+        }).Where(i => i.Path is not null && (i.Path.StartsWith(prefix, StringComparison.Ordinal) || PointsHere(i.Path))).ToList();
+    }
+
+    private bool PointsHere(string path)
+    {
+        if (!path.EndsWith(".strm", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        try
+        {
+            var file = new FileInfo(path);
+            return file.Exists && file.Length <= 4096 && _links.TryRead(File.ReadAllText(path)) is not null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>

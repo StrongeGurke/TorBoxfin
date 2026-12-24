@@ -70,7 +70,7 @@ def wait(what, check, seconds=180):
 def ok(what, condition, detail=""):
     print(("  ok   " if condition else "  FAIL ") + what + ("" if condition else "  " + str(detail)))
     if not condition:
-        raise AssertionError(what)
+        raise AssertionError("%s  %s" % (what, str(detail)[:600]))
 
 
 def download(identifier, kind, name, files):
@@ -245,10 +245,21 @@ def run(abi, plugin_dir, work, tag):
     def linked():
         return sorted((x for x in items("Episode") if x["Path"].startswith("/links/")), key=lambda x: x["Path"])
 
+    def idle():
+        return all(t["State"] == "Idle" for t in jf.api("/ScheduledTasks") if t["Key"] == "RefreshLibrary")
+
     wait("the linked episodes", lambda: len(linked()) == 2)
+    wait("the library scan to finish", idle)
     first, second = linked()
     jf.api("/UserPlayedItems/%s?userId=%s" % (first["Id"], jf.user), "POST")
     jf.api("/Collections?name=Keep&ids=%s" % second["Id"], "POST")
+
+    def members():
+        collection = items("BoxSet")[0]
+        return [m["Path"][-5:] for m in jf.api("/Items?userId=%s&ParentId=%s&Fields=Path" % (jf.user, collection["Id"]))["Items"]]
+
+    wait("the collection", lambda: len(members()) == 1)
+    wait("the library scan to finish", idle)
     body = {"Folder": "/links", "Mount": "/mnt/torbox", "Apply": False}
     preview = jf.api("/TorBoxfin/Switch", "POST", body)
     ok("preview finds both links and changes nothing", preview["matched"] == 2 and os.path.islink(os.path.join(season, "Old Show S01E01.mkv")), preview)
@@ -257,9 +268,8 @@ def run(abi, plugin_dir, work, tag):
     ok("links become .strm files", done["matched"] == 2 and sorted(os.listdir(season))[0].endswith("E01.strm"), (done, os.listdir(season)))
     wait("the switched episodes", lambda: [x["Path"][-5:] for x in linked()] == [".strm", ".strm"])
     ok("watched marks stay", linked()[0]["UserData"]["Played"])
-    collection = items("BoxSet")[0]
-    members = jf.api("/Items?userId=%s&ParentId=%s&Fields=Path" % (jf.user, collection["Id"]))["Items"]
-    ok("collections stay", [m["Path"][-5:] for m in members] == [".strm"], members)
+    time.sleep(10)
+    ok("collections stay", members() == [".strm"], members())
     undone = jf.api("/TorBoxfin/Switch/Undo", "POST", {"Record": done["record"]})
     ok("undo puts the links back", undone["restored"] == 2 and os.path.islink(os.path.join(season, "Old Show S01E01.mkv")), undone)
 
