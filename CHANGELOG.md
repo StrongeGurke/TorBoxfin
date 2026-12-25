@@ -6,7 +6,7 @@ All notable changes are listed here. The project follows [Semantic Versioning](h
 
 Bug fixes for playback, sync, titles and the plugin page.
 
-**Before you update:** films and series whose title was cut off until now (see below) move to a new folder once. Jellyfin sees them as new, so their watched marks and resume points are lost. All others stay as they are.
+**Before you update:** films and series whose title was cut off until now, and files with three or more episodes, move to a new folder once (see below). Jellyfin sees them as new, so their watched marks and resume points are lost. All others stay as they are.
 
 - Fixed: a film could get wrong bytes, and stutter or stop, when a part of it was stored in the start cache while it played.
 - Fixed: a better version of an episode kept the length, tracks and key frames of the old one.
