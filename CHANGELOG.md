@@ -2,11 +2,15 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [1.2.1] - 2026-12-25
+
+Bug fixes for playback, sync, titles and the plugin page.
+
+**Before you update:** films and series whose title was cut off until now (see below) move to a new folder once. Jellyfin sees them as new, so their watched marks and resume points are lost. All others stay as they are.
 
 - Fixed: a film could get wrong bytes, and stutter or stop, when a part of it was stored in the start cache while it played.
 - Fixed: a better version of an episode kept the length, tracks and key frames of the old one.
-- Fixed: titles with words such as "Complete", "English" or "German" were cut off, as in "A Complete Unknown (2024)". These films and series move to a new folder once.
+- Fixed: titles with words such as "Complete", "English" or "German" were cut off, as in "A Complete Unknown (2024)".
 - Fixed: files with three or more episodes were taken for films.
 - Fixed: subtitles could end up at another film or episode of the same download.
 - Fixed: one subtitle that did not finish loading stopped the whole sync.
