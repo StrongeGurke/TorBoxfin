@@ -2,6 +2,14 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## [1.3.0] - 2026-12-25
+
+Less work in the background.
+
+- **A check without news writes nothing.** Every check used to rewrite the plugin's file list and open every `.strm` file, even when nothing had changed.
+- **Gentler on small servers.** Two new files are inspected at the same time instead of four.
+- **New settings** under Settings, Resource use: fill the start cache in advance or only on demand, how often TorBox is checked while something downloads, and how many new files are inspected at the same time. The defaults are the recommended values.
+
 ## [1.2.1] - 2026-12-25
 
 Bug fixes for playback, sync, titles and the plugin page.

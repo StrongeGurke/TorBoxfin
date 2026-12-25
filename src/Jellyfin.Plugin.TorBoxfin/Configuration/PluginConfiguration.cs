@@ -23,6 +23,9 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public int RefreshMinutes { get; set; } = 15;
 
+    /// <summary>Used instead of RefreshMinutes while TorBox is downloading something, if it is shorter.</summary>
+    public int ActiveRefreshMinutes { get; set; } = 2;
+
     /// <summary>Players fetch the film from TorBox themselves instead of through this server.</summary>
     public bool DirectFromTorBox { get; set; }
 
@@ -31,12 +34,18 @@ public class PluginConfiguration : BasePluginConfiguration
 
     public int StartCacheGb { get; set; } = 2;
 
+    /// <summary>Fill the start cache in advance. Off: only with what somebody opens or plays.</summary>
+    public bool PrepareInBackground { get; set; } = true;
+
     public bool PreloadNextEpisode { get; set; } = true;
 
     /// <summary>Language of the settings page: auto, en or de.</summary>
     public string UiLanguage { get; set; } = "auto";
 
     public bool ReadMediaInfo { get; set; } = true;
+
+    /// <summary>How many new files are inspected at the same time.</summary>
+    public int MediaInfoParallel { get; set; } = 2;
 
     /// <summary>One rule per line: "part of the name = Title (Year)", or "part of the name =" to hide it.</summary>
     public string TitleRules { get; set; } = string.Empty;

@@ -132,7 +132,7 @@ public sealed class PrefetchService : BackgroundService
                 try
                 {
                     _cache.Trim();
-                    if (Enabled && _keys.ApiKey is not null)
+                    if (Enabled && Plugin.Instance!.Configuration.PrepareInBackground && _keys.ApiKey is not null)
                     {
                         await PrepareLikelyAsync(stoppingToken).ConfigureAwait(false);
                     }

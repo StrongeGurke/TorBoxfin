@@ -182,7 +182,7 @@ public sealed class SyncService
                 }
             }
 
-            var obsolete = manifest.Files.Keys.Concat(OwnStreamFiles(root)).Where(k => !wanted.Contains(k)).ToHashSet(StringComparer.Ordinal);
+            var obsolete = manifest.Files.Keys.Concat(OwnStreamFiles(root, manifest.Files.Keys)).Where(k => !wanted.Contains(k)).ToHashSet(StringComparer.Ordinal);
             if (config.ProtectRemovals && !_removeNow && (sameSettings || manifest.HeldSince is not null) && RemovalGuard.IsLarge(obsolete.Count, manifest.Files.Count))
             {
                 manifest.HeldSince ??= DateTimeOffset.UtcNow;
@@ -285,7 +285,8 @@ public sealed class SyncService
         return info.LinkTarget is null && info.Length < 4096 && _links.TryRead(File.ReadAllText(path)) is not null;
     }
 
-    private IEnumerable<string> OwnStreamFiles(string root)
+    /// <summary>Files of ours that the manifest does not know. The known ones need not be opened to find out.</summary>
+    private IEnumerable<string> OwnStreamFiles(string root, ICollection<string> known)
     {
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
         foreach (var top in new[] { LibraryPlanner.MoviesFolder, LibraryPlanner.ShowsFolder, LibraryPlanner.FilesFolder })
@@ -296,9 +297,13 @@ public sealed class SyncService
                 continue;
             }
 
-            foreach (var path in Directory.EnumerateFiles(folder, "*.strm", options).Where(IsOwn))
+            foreach (var path in Directory.EnumerateFiles(folder, "*.strm", options))
             {
-                yield return Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+                var relative = Path.GetRelativePath(root, path).Replace(Path.DirectorySeparatorChar, '/');
+                if (!known.Contains(relative) && IsOwn(path))
+                {
+                    yield return relative;
+                }
             }
         }
     }
@@ -324,7 +329,15 @@ public sealed class SyncService
     {
         try
         {
-            return File.Exists(ManifestPath) ? JsonSerializer.Deserialize<Manifest>(File.ReadAllText(ManifestPath)) ?? new Manifest() : new Manifest();
+            if (!File.Exists(ManifestPath))
+            {
+                return new Manifest();
+            }
+
+            var saved = File.ReadAllBytes(ManifestPath);
+            var manifest = JsonSerializer.Deserialize<Manifest>(saved) ?? new Manifest();
+            manifest.Saved = saved;
+            return manifest;
         }
         catch (JsonException)
         {
@@ -334,13 +347,25 @@ public sealed class SyncService
 
     private void Save(Manifest manifest)
     {
+        // Most syncs find nothing new. Writing the list anyway would wear out SD cards and SSDs.
+        var content = JsonSerializer.SerializeToUtf8Bytes(manifest);
+        if (manifest.Saved is { } saved && saved.AsSpan().SequenceEqual(content))
+        {
+            return;
+        }
+
         Directory.CreateDirectory(_keys.Folder);
-        File.WriteAllText(ManifestPath + ".tmp", JsonSerializer.Serialize(manifest));
+        File.WriteAllBytes(ManifestPath + ".tmp", content);
         File.Move(ManifestPath + ".tmp", ManifestPath, true);
+        manifest.Saved = content;
     }
 
     private sealed class Manifest
     {
+        /// <summary>The file as it is on disk.</summary>
+        [System.Text.Json.Serialization.JsonIgnore]
+        public byte[]? Saved { get; set; }
+
         public string Root { get; set; } = string.Empty;
 
         public DateTimeOffset? HeldSince { get; set; }

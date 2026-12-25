@@ -208,6 +208,16 @@ def run(abi, plugin_dir, work, tag, keep=False):
         handle.write(modern)
     os.utime(strm, ns=(times.st_atime_ns, times.st_mtime_ns))
 
+    listing = os.path.join(config, "plugins", "configurations", "TorBoxfin", "manifest.json")
+    synced()
+    written = os.stat(listing).st_ino
+    report = synced()
+    ok("a sync without news writes nothing", os.stat(listing).st_ino == written and report["added"] == 0, report)
+    os.remove(strm)
+    report = synced()
+    ok("a deleted entry comes back", os.path.exists(strm) and report["added"] == 1, report)
+    os.utime(strm, ns=(times.st_atime_ns, times.st_mtime_ns))
+
     def inside(address, *options):
         return subprocess.run(["docker", "exec", tag + "-jf", "curl", "-s", *options, "http://127.0.0.1:8096" + address], check=True, capture_output=True).stdout
 

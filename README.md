@@ -46,7 +46,7 @@ Your numbers depend on your server, your connection and the TorBox server neares
 - **Torrents, usenet and web downloads**, each can be switched off.
 - **Keeps your history.** Coming from a mount? Links into it can be replaced with `.strm` files while watched marks, resume points, favorites and collections stay. With preview and undo.
 - **Add from Jellyfin.** Paste a magnet, hoster or NZB link, or pick a `.torrent` or `.nzb` file, on the plugin page.
-- **See what is going on.** What is playing and how fast, downloads in progress, failed ones and those TorBox is about to delete. While something downloads, the plugin checks every two minutes.
+- **See what is going on.** What is playing and how fast, downloads in progress, failed ones and those TorBox is about to delete. While something downloads, the plugin checks every two minutes (adjustable).
 - **English and German** plugin page.
 - **Fix or hide titles** with one line per rule when a release name is read wrongly.
 - **Guards your library.** If a large part vanishes from TorBox at once, it is kept for six hours unless you confirm.

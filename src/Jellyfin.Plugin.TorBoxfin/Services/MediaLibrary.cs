@@ -84,7 +84,7 @@ public sealed class MediaLibrary
             _done = 0;
             _failed = 0;
             // A few at a time: every probe asks TorBox for a link, and its limit is 300 a minute.
-            var parallel = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken };
+            var parallel = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Plugin.Instance!.Configuration.MediaInfoParallel, 1, 8), CancellationToken = cancellationToken };
             await Parallel.ForEachAsync(missing, parallel, async (item, token) =>
             {
                 try

@@ -139,6 +139,16 @@
                         <div class="inputContainer"><textarea class="tb-input" id="tbRules" rows="5" style="width:100%" spellcheck="false" aria-label="Title rules" placeholder="kimetsu no yaiba = Demon Slayer (2019)&#10;some.home.video ="></textarea><div class="fieldDescription">One rule per line: <code>part of the name = Title (Year)</code>. Leave the right side empty to hide it from the libraries. Dots and spaces count the same.</div></div>
                     </details>
                     <details>
+                        <summary>Resource use</summary>
+                        <div class="fieldDescription">The defaults are recommended: fast playback with little work in the background.</div>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label><input is="emby-checkbox" type="checkbox" id="tbPrepare"><span>Fill the start cache in advance</span></label>
+                            <div class="fieldDescription">Off: only films whose page somebody opens and next episodes are prepared. Saves traffic and disk writes.</div>
+                        </div>
+                        <div class="inputContainer"><input is="emby-input" type="number" id="tbActiveMinutes" min="2" max="1440" label="Check TorBox while something downloads every (minutes)"></div>
+                        <div class="inputContainer"><input is="emby-input" type="number" id="tbParallel" min="1" max="8" label="New files inspected at the same time"><div class="fieldDescription">Recommended: 2. Use 1 on small servers. More is faster but needs more CPU.</div></div>
+                    </details>
+                    <details>
                         <summary>Advanced</summary>
                         <div class="checkboxContainer checkboxContainer-withDescription">
                             <label><input is="emby-checkbox" type="checkbox" id="tbTree"><span>Also write a file tree for Sonarr, Radarr and scripts</span></label>
@@ -234,6 +244,13 @@
             "Ignore videos smaller than (MB)": "Videos ignorieren, die kleiner sind als (MB)",
             "Language of this page": "Sprache dieser Seite",
             "Automatic": "Automatisch",
+            "Resource use": "Ressourcen",
+            "The defaults are recommended: fast playback with little work in the background.": "Die Standardwerte sind empfohlen: schnelle Wiedergabe bei wenig Arbeit im Hintergrund.",
+            "Fill the start cache in advance": "Start-Cache im Voraus füllen",
+            "Off: only films whose page somebody opens and next episodes are prepared. Saves traffic and disk writes.": "Aus: Nur Filme, deren Seite jemand öffnet, und nächste Folgen werden vorbereitet. Spart Datenverkehr und Schreibvorgänge.",
+            "Check TorBox while something downloads every (minutes)": "TorBox prüfen, solange etwas lädt, alle (Minuten)",
+            "New files inspected at the same time": "Neue Dateien gleichzeitig untersuchen",
+            "Recommended: 2. Use 1 on small servers. More is faster but needs more CPU.": "Empfohlen: 2. Auf kleinen Servern 1. Mehr ist schneller, braucht aber mehr Rechenleistung.",
             "Fix or hide titles": "Titel korrigieren oder ausblenden",
             "Title rules": "Titelregeln",
             "Advanced": "Erweitert",
@@ -543,6 +560,9 @@
                 $('tbRules').value = c.TitleRules || '';
                 $('tbProtect').checked = c.ProtectRemovals;
                 $('tbMinutes').value = c.RefreshMinutes;
+                $('tbActiveMinutes').value = c.ActiveRefreshMinutes;
+                $('tbPrepare').checked = c.PrepareInBackground;
+                $('tbParallel').value = c.MediaInfoParallel;
                 $('tbMinSize').value = c.MinVideoSizeMb;
                 $('tbRoot').value = c.LibraryRoot || '';
                 $('tbServer').value = c.ServerUrl || '';
@@ -566,6 +586,9 @@
                 c.TitleRules = $('tbRules').value;
                 c.ProtectRemovals = $('tbProtect').checked;
                 c.RefreshMinutes = parseInt($('tbMinutes').value, 10) || 15;
+                c.ActiveRefreshMinutes = Math.min(1440, Math.max(2, parseInt($('tbActiveMinutes').value, 10) || 2));
+                c.PrepareInBackground = $('tbPrepare').checked;
+                c.MediaInfoParallel = Math.min(8, Math.max(1, parseInt($('tbParallel').value, 10) || 2));
                 c.MinVideoSizeMb = parseInt($('tbMinSize').value, 10) || 0;
                 c.LibraryRoot = $('tbRoot').value.trim();
                 c.ServerUrl = $('tbServer').value.trim();
