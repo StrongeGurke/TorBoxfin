@@ -81,6 +81,7 @@ public sealed class CloudStream
     {
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         Task<CloudPart>? ahead = null;
+        long aheadAt = 0;
         var failures = 0;
         var solid = position;
         try
@@ -110,7 +111,8 @@ public sealed class CloudStream
                                 Progress?.Invoke(read, true);
                                 if (ahead is null && (position >= connectAt || (position > stop && connectAt != long.MaxValue)))
                                 {
-                                    ahead = _file.OpenAsync(stop + 1, end, false, cancellationToken);
+                                    aheadAt = stop + 1;
+                                    ahead = _file.OpenAsync(aheadAt, end, false, cancellationToken);
                                 }
                             }
                         }
@@ -123,6 +125,13 @@ public sealed class CloudStream
 
                         continue;
                     }
+                }
+
+                if (ahead is not null && aheadAt != position)
+                {
+                    // More was stored in the meantime, so that connection starts too early.
+                    Discard(ahead);
+                    ahead = null;
                 }
 
                 try

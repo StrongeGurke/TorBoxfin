@@ -4,6 +4,9 @@ namespace Jellyfin.Plugin.TorBoxfin.Services;
 
 public static class PathSafety
 {
+    /// <summary>File systems allow 255 bytes, not characters, and endings are still added to a name.</summary>
+    private const int MaxNameBytes = 200;
+
     private static readonly char[] InvalidNameChars = BuildInvalidNameChars();
 
     public static string? SanitizeName(string? name)
@@ -32,7 +35,7 @@ public static class PathSafety
             return null;
         }
 
-        if (result.Length > 200)
+        if (Encoding.UTF8.GetByteCount(result) > MaxNameBytes)
         {
             var ext = Path.GetExtension(result);
             if (ext.Length > 20)
@@ -40,10 +43,28 @@ public static class PathSafety
                 ext = string.Empty;
             }
 
-            result = result.Substring(0, 200 - ext.Length) + ext;
+            result = Shorten(result, MaxNameBytes - Encoding.UTF8.GetByteCount(ext)).TrimEnd('.', ' ') + ext;
         }
 
         return result;
+    }
+
+    /// <summary>The longest beginning that fits, without cutting a character in half.</summary>
+    private static string Shorten(string text, int bytes)
+    {
+        var length = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            bytes -= rune.Utf8SequenceLength;
+            if (bytes < 0)
+            {
+                break;
+            }
+
+            length += rune.Utf16SequenceLength;
+        }
+
+        return text[..length];
     }
 
     public static bool IsUnder(string root, string candidate)

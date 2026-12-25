@@ -2,6 +2,19 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+- Fixed: a film could get wrong bytes, and stutter or stop, when a part of it was stored in the start cache while it played.
+- Fixed: a better version of an episode kept the length, tracks and key frames of the old one.
+- Fixed: titles with words such as "Complete", "English" or "German" were cut off, as in "A Complete Unknown (2024)". These films and series move to a new folder once.
+- Fixed: files with three or more episodes were taken for films.
+- Fixed: subtitles could end up at another film or episode of the same download.
+- Fixed: one subtitle that did not finish loading stopped the whole sync.
+- Fixed: switching off every kind of download, or hiding everything with a rule, left the library as it was.
+- Fixed: long names in Cyrillic, Japanese and similar scripts could not be written.
+- Fixed: media info of new files was skipped while an earlier run was still going.
+- Plugin page: it keeps updating while a library name is typed and does not lose what was typed, old error messages go away, undo stays available after another preview, and more messages are in German.
+
 ## [1.2.0] - 2026-12-25
 
 Faster to start, exact to skip, and it does not mind a broken connection.

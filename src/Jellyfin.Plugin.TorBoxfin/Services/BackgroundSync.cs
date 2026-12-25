@@ -79,7 +79,8 @@ public sealed class BackgroundSync : BackgroundService
                     }
 
                     newItems |= report.Added > 0;
-                    if (newItems && plugin.Configuration.ReadMediaInfo)
+                    // A run that is still going has its list already and would miss them.
+                    if (newItems && plugin.Configuration.ReadMediaInfo && !_media.MediaInfo.Running)
                     {
                         // Jellyfin picks up new files after about a minute; probe them on the next round.
                         newItems = report.Added > 0;

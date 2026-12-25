@@ -14,6 +14,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
         serviceCollection.AddSingleton<KeyStore>();
         serviceCollection.AddSingleton<TorBoxClient>();
         serviceCollection.AddSingleton<StreamLinks>();
+        serviceCollection.AddSingleton<ReplacedFiles>();
         serviceCollection.AddSingleton<StartCache>();
         serviceCollection.AddSingleton<LiveStreams>();
         serviceCollection.AddSingleton<Relay>();

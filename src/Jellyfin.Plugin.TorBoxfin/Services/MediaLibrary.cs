@@ -17,14 +17,16 @@ public sealed class MediaLibrary
     private readonly ILogger<MediaLibrary> _logger;
     private readonly StreamLinks _links;
     private readonly SeekIndexService _seekIndex;
+    private readonly ReplacedFiles _replaced;
     private (string Root, int Count, DateTime At) _counted = (string.Empty, 0, DateTime.MinValue);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _done;
     private int _total;
     private int _failed;
 
-    public MediaLibrary(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MediaLibrary> logger, StreamLinks links, SeekIndexService seekIndex)
+    public MediaLibrary(ILibraryManager libraryManager, IFileSystem fileSystem, ILogger<MediaLibrary> logger, StreamLinks links, SeekIndexService seekIndex, ReplacedFiles replaced)
     {
+        _replaced = replaced;
         _seekIndex = seekIndex;
         _libraryManager = libraryManager;
         _fileSystem = fileSystem;
@@ -76,7 +78,8 @@ public sealed class MediaLibrary
         try
         {
             var items = Items(root);
-            var missing = items.Where(i => i.RunTimeTicks is null or <= 0).ToList();
+            var replaced = _replaced.All();
+            var missing = items.Where(i => i.RunTimeTicks is null or <= 0 || replaced.Contains(i.Path)).ToList();
             _total = missing.Count;
             _done = 0;
             _failed = 0;
@@ -96,6 +99,11 @@ public sealed class MediaLibrary
                     if (item.RunTimeTicks is null or <= 0)
                     {
                         Interlocked.Increment(ref _failed);
+                    }
+                    else if (replaced.Contains(item.Path))
+                    {
+                        await _seekIndex.ForgetAsync(item, token).ConfigureAwait(false);
+                        _replaced.Remove(item.Path);
                     }
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
