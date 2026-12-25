@@ -15,6 +15,14 @@ public class ReleaseNameTests
     [InlineData("Home.Alone.1992.Ger.Eng.DTS.DL.1080p.BluRay.AVC.Remux-GRP", "Home Alone", 1992)]
     [InlineData("Some.Show.S02.German.DL.1080p.WEB.H264-GRP", "Some Show", null)]
     [InlineData("Flow", "Flow", null)]
+    [InlineData("A.Complete.Unknown.2024.German.DL.1080p.WEB.H264-GRP", "A Complete Unknown", 2024)]
+    [InlineData("The.English.Patient.1996.1080p.BluRay.x264", "The English Patient", 1996)]
+    [InlineData("The.English.S01E02.1080p.WEB", "The English", null)]
+    [InlineData("Some.Film.German.2010.AC3.BDRip", "Some Film", 2010)]
+    [InlineData("Some.Film.German.DL.2010.1080p.BluRay", "Some Film", 2010)]
+    [InlineData("Some.Film.Extended.Cut.2010.1080p.BluRay", "Some Film", 2010)]
+    [InlineData("Some.Show.Complete.Series.S01-S03.1080p", "Some Show", null)]
+    [InlineData("Some.Film.German.Subbed-GRP", "Some Film", null)]
     public void TitleAndYear(string name, string title, int? year)
     {
         Assert.Equal((title, year), ReleaseName.TitleAndYear(name));
@@ -24,6 +32,8 @@ public class ReleaseNameTests
     [InlineData("Show.S01E02.German.1080p", 1, 2, null)]
     [InlineData("show 3x07 final", 3, 7, null)]
     [InlineData("Show.S01E01E02.WEB", 1, 1, 2)]
+    [InlineData("Show.S01E01E02E03.WEB", 1, 1, 3)]
+    [InlineData("Show.S01E01-E02-E03.WEB", 1, 1, 3)]
     [InlineData("[Group] Some Anime - 07 [1080p]", 1, 7, null)]
     public void Episodes(string name, int season, int episode, int? last)
     {
@@ -86,6 +96,39 @@ public class PlannerTests
     }
 
     [Fact]
+    public void SubtitlesGoToTheVideoWithTheLongestCommonName()
+    {
+        var plan = LibraryPlanner.Build(
+            new[]
+            {
+                File(1, 0, "Saga.Collection", "Saga.Collection/Saga.mkv"),
+                File(1, 1, "Saga.Collection", "Saga.Collection/Saga 2.mkv"),
+                File(1, 2, "Saga.Collection", "Saga.Collection/Saga 2.en.srt", 1000),
+            },
+            1024,
+            true,
+            false);
+        Assert.Equal("Movies/Saga 2/Saga 2.en.srt", Assert.Single(plan.Files, f => f.Subtitle).Path);
+    }
+
+    [Fact]
+    public void SubtitlesOfAHiddenEpisodeAreNotGivenToAnother()
+    {
+        var plan = LibraryPlanner.Build(
+            new[]
+            {
+                File(1, 0, "Show.S01.720p", "Show.S01.720p/Show.S01E01.mkv", Big / 2),
+                File(1, 1, "Show.S01.720p", "Show.S01.720p/Show.S01E02.mkv", Big / 2),
+                File(1, 2, "Show.S01.720p", "Show.S01.720p/Subs/x-s01e02.en.srt", 1000),
+                File(2, 0, "Show.S01E02.1080p", "Show.S01E02.1080p/Show.S01E02.mkv"),
+            },
+            1024,
+            true,
+            false);
+        Assert.DoesNotContain(plan.Files, f => f.Subtitle);
+    }
+
+    [Fact]
     public void CollectionsUseTheFileNames()
     {
         var plan = LibraryPlanner.Build(
@@ -115,6 +158,22 @@ public class PlannerTests
     }
 }
 
+public class PathSafetyTests
+{
+    [Theory]
+    [InlineData("a")]
+    [InlineData("ж")]
+    [InlineData("映")]
+    [InlineData("🎬")]
+    public void LongNamesFitIntoAFileSystem(string letter)
+    {
+        // 255 bytes is the usual limit, and a quality, a language and an extension are still added.
+        var name = PathSafety.SanitizeName(string.Concat(Enumerable.Repeat(letter, 300)) + ".mkv")!;
+        Assert.InRange(System.Text.Encoding.UTF8.GetByteCount(name), 190, 200);
+        Assert.EndsWith(letter + ".mkv", name, StringComparison.Ordinal);
+    }
+}
+
 public class LinkAndListTests
 {
     [Fact]
@@ -134,6 +193,44 @@ public class LinkAndListTests
         }
 
         Directory.Delete(folder, true);
+    }
+
+    [Fact]
+    public async Task ASlowSubtitleDoesNotLookLikeACancelledSync()
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        var keys = new KeyStore(folder);
+        keys.SetApiKey("key");
+        var client = new TorBoxClient(keys, new HttpClient(new Answer(_ => Task.FromResult(new HttpResponseMessage { Content = new StringContent("""{"success":true,"data":"https://cdn.example/a"}""") }))));
+        var sync = new SyncService(client, new StreamLinks(keys, client), keys, new ReplacedFiles(keys), null!, null!, null!)
+        {
+            Http = new HttpClient(new Answer(async token =>
+            {
+                await Task.Delay(-1, token);
+                return new HttpResponseMessage();
+            })) { Timeout = TimeSpan.FromMilliseconds(50) },
+        };
+        await Assert.ThrowsAsync<TorBoxException>(() => sync.DownloadAsync(new TorBoxFile(DownloadKind.Torrent, 1, 2, "n", "n/a.srt", 1), Path.Combine(folder, "a.srt"), default));
+        Directory.Delete(folder, true);
+    }
+
+    [Fact]
+    public void ReplacedFilesAreRememberedUntilTheyWereRead()
+    {
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        var keys = new KeyStore(folder);
+        new ReplacedFiles(keys).Add("/a.strm");
+        new ReplacedFiles(keys).Add("/b.strm");
+        new ReplacedFiles(keys).Remove("/a.strm");
+        Assert.Equal(new[] { "/b.strm" }, new ReplacedFiles(keys).All());
+        System.IO.File.WriteAllText(Path.Combine(folder, "replaced.json"), "broken");
+        Assert.Empty(new ReplacedFiles(keys).All());
+        Directory.Delete(folder, true);
+    }
+
+    private sealed class Answer(Func<CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => answer(cancellationToken);
     }
 
     [Fact]

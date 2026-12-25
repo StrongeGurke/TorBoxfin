@@ -176,7 +176,7 @@
         var PLUGIN = '7d3f6c2a-5b19-4e8e-9a43-1c0e2f9b8d51';
         var page = document.querySelector('#TorBoxfinPage');
         var $ = function (id) { return page.querySelector('#' + id); };
-        var timer = null, poll = null, accountShown = false, record = null;
+        var timer = null, poll = null, accountShown = false, record = null, folderState = '', typed = {}, polling = false;
 
         var DE = {
             "Your TorBox library in Jellyfin. No mount, no downloads.": "Deine TorBox-Bibliothek in Jellyfin. Ohne Mount, ohne Downloads.",
@@ -306,14 +306,32 @@
             "Added. Jellyfin is scanning now.": "Hinzugefügt. Jellyfin durchsucht jetzt.",
             "That does not look like a TorBox API key.": "Das sieht nicht wie ein TorBox-API-Schlüssel aus.",
             "Connect TorBox first.": "Verbinde zuerst TorBox.",
+            "Choose a folder and a valid library name.": "Wähle einen Ordner und einen gültigen Bibliotheksnamen.",
+            "Enter the folder with the links and the folder where TorBox is mounted.": "Gib den Ordner mit den Links und den Mount-Ordner von TorBox an.",
+            "There is no record of that switch.": "Zu diesem Umstieg gibt es keine Aufzeichnung.",
+            "The download failed.": "Der Download ist fehlgeschlagen.",
+            "TorBox did not answer in time.": "TorBox hat nicht rechtzeitig geantwortet.",
+            "TorBox sent no download link for this file.": "TorBox hat für diese Datei keinen Download-Link geschickt.",
+            "TorBox sent a list in an unexpected form.": "TorBox hat eine Liste in unerwarteter Form geschickt.",
+            "TorBox sent an unexpected answer.": "TorBox hat eine unerwartete Antwort geschickt.",
             "Sync the library first.": "Gleiche zuerst die Bibliothek ab.",
             "TorBox asks to slow down. Try again in a minute.": "TorBox bittet um eine Pause. Versuche es in einer Minute erneut.",
             "Paste a magnet link or an http(s) link, or choose a .torrent or .nzb file (up to 10 MB).": "Füge einen Magnet- oder http(s)-Link ein oder wähle eine .torrent- oder .nzb-Datei (bis 10 MB).",
             "Added as a torrent. It appears in the library once TorBox has it.": "Als Torrent hinzugefügt. Erscheint in der Bibliothek, sobald TorBox fertig ist.",
             "Added as a usenet download. It appears in the library once TorBox has it.": "Als Usenet-Download hinzugefügt. Erscheint in der Bibliothek, sobald TorBox fertig ist.",
-            "Added as a web download. It appears in the library once TorBox has it.": "Als Web-Download hinzugefügt. Erscheint in der Bibliothek, sobald TorBox fertig ist.",
+            "Added as a web download. It appears in the library once TorBox has it.": "Als Web-Download hinzugefügt. Erscheint in der Bibliothek, sobald TorBox fertig ist."
+        };
+
+        // Messages from the server carry their values already, so these are matched as patterns.
+        var SERVER = {
             "{0} episode(s) exist more than once on TorBox. The largest file is shown.": "{0} Folge(n) gibt es mehrfach auf TorBox. Gezeigt wird die größte Datei.",
-            "{0} files are missing on TorBox at once. They are kept for {1} hours in case this is a temporary fault. Use 'Remove them now' if you deleted them on purpose.": "{0} Dateien fehlen auf einmal bei TorBox. Sie bleiben {1} Stunden erhalten, falls es nur eine Störung ist. Hast du sie absichtlich gelöscht, nutze „Jetzt entfernen“."
+            "{0} files are missing on TorBox at once. They are kept for {1} hours in case this is a temporary fault. Use 'Remove them now' if you deleted them on purpose.": "{0} Dateien fehlen auf einmal bei TorBox. Sie bleiben {1} Stunden erhalten, falls es nur eine Störung ist. Hast du sie absichtlich gelöscht, nutze „Jetzt entfernen“.",
+            "TorBox listed no videos, so the {0} existing files were kept. Remove the folder yourself if that is intended.": "TorBox hat keine Videos gemeldet, deshalb bleiben die {0} vorhandenen Dateien erhalten. Ist das gewollt, lösche den Ordner selbst.",
+            "Left '{0}' alone: a file with this name already exists.": "„{0}“ blieb unverändert: Eine Datei mit diesem Namen gibt es schon.",
+            "TorBox answered with status {0}.": "TorBox hat mit Status {0} geantwortet.",
+            "TorBox could not be reached ({0}).": "TorBox ist nicht erreichbar ({0}).",
+            "{0}: download failed": "{0}: Download fehlgeschlagen",
+            "{0}: TorBox did not answer in time.": "{0}: TorBox hat nicht rechtzeitig geantwortet."
         };
 
         function german() {
@@ -321,9 +339,8 @@
             return chosen === 'de' || (chosen !== 'en' && /^de/i.test(document.documentElement.lang || navigator.language || ''));
         }
 
-        // Messages from the server carry their numbers already, so those are matched as patterns.
-        var PATTERNS = Object.keys(DE).filter(function (key) { return /^\{0\} (episode|files)/.test(key); }).map(function (key) {
-            return { test: new RegExp('^' + key.replace(/[.()]/g, '\\$&').replace(/\{\d\}/g, '(\\d+)') + '$'), text: DE[key] };
+        var PATTERNS = Object.keys(SERVER).map(function (key) {
+            return { test: new RegExp('^' + key.replace(/[.()]/g, '\\$&').replace(/\{\d\}/g, '(.+)') + '$'), text: SERVER[key] };
         });
 
         function t(text) {
@@ -369,9 +386,48 @@
             });
         }
 
-        function say(id, text, bad) { var el = $(id); el.textContent = t(text || ''); el.classList.toggle('tb-err', !!bad); }
+        function say(id, text, bad) { if (id === 'tbConnectMessage') { polling = false; } var el = $(id); el.textContent = t(text || ''); el.classList.toggle('tb-err', !!bad); }
         function show(id, on) { $(id).classList.toggle('tb-hidden', !on); }
         function el(tag, className, text) { var node = document.createElement(tag); if (className) { node.className = className; } if (text) { node.textContent = text; } return node; }
+
+        // Errors of the regular check go away by themselves once it works again.
+        function problem(text) {
+            if (text) { say('tbConnectMessage', text, true); polling = true; } else if (polling) { say('tbConnectMessage', ''); }
+        }
+
+        function folders(s) {
+            // Rebuilding the rows drops what was typed, so only do it when there is something new to show.
+            var now = JSON.stringify([s.folders, s.libraries, s.connected, german()]);
+            if (now === folderState) { return; }
+            folderState = now;
+            var box = $('tbFolders');
+            box.textContent = '';
+            var added = 0;
+            s.folders.forEach(function (folder) {
+                var row = el('div', 'tb-row');
+                if (folder.library) {
+                    added++;
+                    row.appendChild(el('span', '', '\u2713 ' + t('{0} is in the library \u201c{1}\u201d', folder.name, folder.library)));
+                } else {
+                    var input = el('input', 'tb-input');
+                    var same = s.libraries.filter(function (l) { return l.type === folder.type; })[0];
+                    input.value = typed[folder.name] || (same ? same.name : (folder.type === 'movies' ? 'Movies' : 'Shows'));
+                    input.addEventListener('input', function () { typed[folder.name] = input.value; });
+                    input.setAttribute('aria-label', t('Library for {0}', folder.name));
+                    var button = el('button', 'tb-btn tb-primary', t('Add {0}', folder.name));
+                    button.type = 'button';
+                    button.disabled = !s.connected;
+                    button.addEventListener('click', function () {
+                        button.disabled = true;
+                        call('POST', 'Libraries?folder=' + folder.name + '&library=' + encodeURIComponent(input.value)).then(function (r) { folderState = ''; say('tbLibraryMessage', r.message); refresh(); }, function (e) { button.disabled = false; say('tbLibraryMessage', e.message, true); });
+                    });
+                    row.appendChild(input);
+                    row.appendChild(button);
+                }
+                box.appendChild(row);
+            });
+            $('tbStep2').classList.toggle('tb-done', added === s.folders.length);
+        }
 
         function render(s) {
             var state = $('tbState');
@@ -385,37 +441,9 @@
                 var until = s.account.paidUntil ? t(', paid until {0}', new Date(s.account.paidUntil).toLocaleDateString()) : '';
                 $('tbAccount').textContent = (s.account.email || t('Connected')) + ' (' + t('{0} plan', s.account.plan) + until + ')';
                 accountShown = true;
-            } else if (s.accountError) {
-                say('tbConnectMessage', s.accountError, true);
             }
-
-            var box = $('tbFolders');
-            box.textContent = '';
-            var added = 0;
-            s.folders.forEach(function (folder) {
-                var row = el('div', 'tb-row');
-                if (folder.library) {
-                    added++;
-                    row.appendChild(el('span', '', '\u2713 ' + t('{0} is in the library \u201c{1}\u201d', folder.name, folder.library)));
-                } else {
-                    var input = el('input', 'tb-input');
-                    var same = s.libraries.filter(function (l) { return l.type === folder.type; })[0];
-                    input.value = same ? same.name : (folder.type === 'movies' ? 'Movies' : 'Shows');
-                    input.setAttribute('aria-label', t('Library for {0}', folder.name));
-                    var button = el('button', 'tb-btn tb-primary', t('Add {0}', folder.name));
-                    button.type = 'button';
-                    button.disabled = !s.connected;
-                    button.addEventListener('click', function () {
-                        button.disabled = true;
-                        call('POST', 'Libraries?folder=' + folder.name + '&library=' + encodeURIComponent(input.value)).then(function (r) { say('tbLibraryMessage', r.message); refresh(); }, function (e) { button.disabled = false; say('tbLibraryMessage', e.message, true); });
-                    });
-                    row.appendChild(input);
-                    row.appendChild(button);
-                }
-                box.appendChild(row);
-            });
-            // Do not take the cursor away while someone types a library name.
-            $('tbStep2').classList.toggle('tb-done', added === s.folders.length);
+            problem(s.accountError);
+            folders(s);
 
             $('tbItems').textContent = s.items;
             var last = s.lastSync;
@@ -490,11 +518,10 @@
             downloads();
             live();
             return call('GET', 'Status?account=' + !accountShown).then(function (s) {
-                // Rebuilding the folder rows would drop what is being typed.
-                if (!$('tbFolders').contains(document.activeElement)) { render(s); }
+                render(s);
                 timer = setTimeout(refresh, s.syncing || s.mediaInfo.running ? 2000 : 6000);
             }, function (e) {
-                say('tbConnectMessage', e.message, true);
+                problem(e.message);
                 timer = setTimeout(refresh, 10000);
             });
         }
@@ -633,7 +660,8 @@
                 var list = $('tbUnmatched');
                 list.textContent = '';
                 r.unmatchedNames.forEach(function (name) { list.appendChild(el('li', '', name)); });
-                record = r.record;
+                // A later preview must not take the undo of the last switch away.
+                record = r.record || record;
                 show('tbUndo', !!record);
             }, function (e) { $('tbPreview').disabled = false; say('tbSwitch', e.message, true); });
         }
@@ -641,7 +669,7 @@
         $('tbPreview').addEventListener('click', function () { switchRun(false); });
         $('tbApply').addEventListener('click', function () { if (window.confirm(t('Replace the links now?'))) { switchRun(true); } });
         $('tbUndo').addEventListener('click', function () {
-            call('POST', 'Switch/Undo', { Record: record }).then(function (r) { say('tbSwitch', t('{0} links are back.', r.restored)); show('tbUndo', false); }, function (e) { say('tbSwitch', e.message, true); });
+            call('POST', 'Switch/Undo', { Record: record }).then(function (r) { record = null; say('tbSwitch', t('{0} links are back.', r.restored)); show('tbUndo', false); }, function (e) { say('tbSwitch', e.message, true); });
         });
 
         page.addEventListener('pageshow', function () { accountShown = false; load(); refresh(); });

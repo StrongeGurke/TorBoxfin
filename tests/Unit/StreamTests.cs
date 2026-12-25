@@ -50,6 +50,15 @@ public sealed class StreamTests : IDisposable
     }
 
     [Fact]
+    public async Task APartStoredWhilePlayingDoesNotRepeatBytes()
+    {
+        var cache = new StartCache(_folder, () => 10_000_000);
+        await PutAsync(cache, 0, 999_999);
+        var file = new FlakyFile { WhenOpened = () => Store(cache, 1_000_000, 1_499_999) };
+        Assert.Equal(Film, await ReadAsync(file, cache, 0, Film.Length - 1));
+    }
+
+    [Fact]
     public async Task ADamagedCacheIsNoticed()
     {
         var cache = new StartCache(_folder, () => 10_000_000);
@@ -116,6 +125,9 @@ public sealed class StreamTests : IDisposable
     private static Task PutAsync(StartCache cache, int start, int end, string key = "film")
         => cache.PutAsync(key, start, end, Film.Length, s => s.WriteAsync(Film.AsMemory(start, end - start + 1)).AsTask());
 
+    /// <summary>Done when it returns, so that the next look into the cache finds it.</summary>
+    private static void Store(StartCache cache, int start, int end) => Task.Run(() => PutAsync(cache, start, end)).Wait();
+
     private static async Task<byte[]> ReadAsync(ICloudFile file, StartCache? cache, long start, long end)
     {
         using var target = new MemoryStream();
@@ -128,6 +140,8 @@ public sealed class StreamTests : IDisposable
         public string Key => "film";
 
         public int? BreakAfter { get; init; }
+
+        public Action? WhenOpened { get; init; }
 
         public bool StallOnce { get; init; }
 
@@ -142,7 +156,9 @@ public sealed class StreamTests : IDisposable
             Opened++;
             LastStart = start;
             AskedForFreshLink |= fresh;
-            return Task.FromResult(new CloudPart(new Body(start, end ?? Film.Length - 1, BreakAfter, StallOnce && Opened == 1), Film.Length));
+            var stall = StallOnce && Opened == 1;
+            WhenOpened?.Invoke();
+            return Task.FromResult(new CloudPart(new Body(start, end ?? Film.Length - 1, BreakAfter, stall), Film.Length));
         }
 
         private sealed class Body : MemoryStream

@@ -11,17 +11,20 @@ public sealed class SyncService
     private readonly TorBoxClient _client;
     private readonly StreamLinks _links;
     private readonly KeyStore _keys;
+    private readonly ReplacedFiles _replaced;
     private readonly IServerApplicationHost _host;
     private readonly ILibraryMonitor _monitor;
     private readonly ILogger<SyncService> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly HttpClient _download = new() { Timeout = TimeSpan.FromMinutes(5) };
 
-    public SyncService(TorBoxClient client, StreamLinks links, KeyStore keys, IServerApplicationHost host, ILibraryMonitor monitor, ILogger<SyncService> logger)
+    internal HttpClient Http { get; init; } = new() { Timeout = TimeSpan.FromMinutes(5) };
+
+    public SyncService(TorBoxClient client, StreamLinks links, KeyStore keys, ReplacedFiles replaced, IServerApplicationHost host, ILibraryMonitor monitor, ILogger<SyncService> logger)
     {
         _client = client;
         _links = links;
         _keys = keys;
+        _replaced = replaced;
         _host = host;
         _monitor = monitor;
         _logger = logger;
@@ -68,7 +71,18 @@ public sealed class SyncService
     public async Task DownloadAsync(TorBoxFile file, string path, CancellationToken cancellationToken)
     {
         var url = await _links.ResolveAsync(file.Kind, file.DownloadId, file.FileId, null, false, cancellationToken).ConfigureAwait(false);
-        await File.WriteAllBytesAsync(path, await _download.GetByteArrayAsync(url, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
+        byte[] content;
+        try
+        {
+            content = await Http.GetByteArrayAsync(url, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Must not look like a cancelled sync, which would end it for all other files too.
+            throw new TorBoxException("TorBox did not answer in time.");
+        }
+
+        await File.WriteAllBytesAsync(path, content, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<SyncReport> RunAsync(CancellationToken cancellationToken)
@@ -128,7 +142,10 @@ public sealed class SyncService
             manifest = new Manifest { Root = root };
         }
 
-        if (plan.Files.Count == 0 && manifest.Files.Count > 0)
+        // Removals that follow from a changed setting are intended.
+        var settings = string.Join('|', config.IncludeTorrents, config.IncludeUsenet, config.IncludeWebDownloads, config.MinVideoSizeMb, config.DownloadSubtitles, config.WriteFileTree, config.TitleRules);
+        var sameSettings = manifest.Settings is null || manifest.Settings == settings;
+        if (plan.Files.Count == 0 && manifest.Files.Count > 0 && (sameSettings || listing.Files.Count == 0))
         {
             report.Warnings.Add($"TorBox listed no videos, so the {manifest.Files.Count} existing files were kept. Remove the folder yourself if that is intended.");
             return;
@@ -159,16 +176,13 @@ public sealed class SyncService
                         }
                     }
                 }
-                catch (Exception ex) when (ex is TorBoxException || ex is IOException || ex is HttpRequestException)
+                catch (Exception ex) when (ex is TorBoxException || ex is IOException || ex is HttpRequestException || ex is UnauthorizedAccessException)
                 {
                     report.Errors.Add($"{planned.Path}: {(ex is HttpRequestException ? "download failed" : ex.Message)}");
                 }
             }
 
             var obsolete = manifest.Files.Keys.Concat(OwnStreamFiles(root)).Where(k => !wanted.Contains(k)).ToHashSet(StringComparer.Ordinal);
-            // Removals that follow from a changed setting are intended.
-            var settings = string.Join('|', config.IncludeTorrents, config.IncludeUsenet, config.IncludeWebDownloads, config.MinVideoSizeMb, config.DownloadSubtitles, config.WriteFileTree, config.TitleRules);
-            var sameSettings = manifest.Settings is null || manifest.Settings == settings;
             if (config.ProtectRemovals && !_removeNow && (sameSettings || manifest.HeldSince is not null) && RemovalGuard.IsLarge(obsolete.Count, manifest.Files.Count))
             {
                 manifest.HeldSince ??= DateTimeOffset.UtcNow;
@@ -250,7 +264,15 @@ public sealed class SyncService
             await File.WriteAllTextAsync(temp, stamp + "\n", cancellationToken).ConfigureAwait(false);
         }
 
+        // The file tree is not part of a library.
+        var replaced = !planned.Subtitle && File.Exists(path) && _links.TryRead(old) is { } before && before != _links.TryRead(stamp)
+            && !planned.Path.StartsWith(LibraryPlanner.FilesFolder + "/", StringComparison.Ordinal);
         File.Move(temp, path, true);
+        if (replaced)
+        {
+            _replaced.Add(path);
+        }
+
         manifest.Files[planned.Path] = stamp;
         report.Added++;
         return true;

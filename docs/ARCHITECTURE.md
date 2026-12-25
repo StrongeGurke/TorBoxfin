@@ -20,7 +20,8 @@ player ──▶ Jellyfin ──▶ /TorBoxfin/Stream/{kind}/{download}/{file}/{
 | `PrefetchService` | Fills the start cache: opened pages, the next episode, and in the background what is likely to be watched. Pauses while somebody is watching. |
 | `MatroskaIndex`, `SeekIndexService` | Read the key frame index of an MKV file (usually below a megabyte) and store it in Jellyfin. |
 | `PlaybackFilters` | Make players go through the server and serve static streams and downloads. |
-| `MediaLibrary` | Reads media info one file at a time. |
+| `MediaLibrary` | Reads media info a few files at a time. |
+| `ReplacedFiles` | Remembers library files that stand for another video now, until their media info was read again. |
 | `MountSwitcher` | Replaces links into a mount with `.strm` files, records every change. |
 
 ## Why `.strm` files with a local address

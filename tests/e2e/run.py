@@ -93,6 +93,8 @@ def run(abi, plugin_dir, work, tag, keep=False):
            "-f", "lavfi", "-i", "testsrc=size=640x360:rate=24", "-f", "lavfi", "-i", "sine=frequency=440",
            "-t", "60", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-vf", "noise=alls=20:allf=t", "-b:v", "700k", "-preset", "veryfast", "-g", "1000", "-sc_threshold", "0",
            "-force_key_frames", ",".join(map(str, KEYFRAMES)), "-c:a", "aac", "/out/video.mkv")
+    docker("run", "--rm", "-v", media + ":/out", "--entrypoint", "/usr/lib/jellyfin-ffmpeg/ffmpeg", image,
+           "-f", "lavfi", "-i", "testsrc=size=320x180:rate=24", "-t", "30", "-c:v", "libx264", "-preset", "veryfast", "/out/better.mkv")
     with open(os.path.join(media, "sub.srt"), "w") as handle:
         handle.write("1\n00:00:01,000 --> 00:00:03,000\nHello\n")
     with open(os.path.join(media, "video.mkv"), "rb") as handle:
@@ -294,6 +296,39 @@ def run(abi, plugin_dir, work, tag, keep=False):
     wait("the removal", lambda: synced()["movies"] == 1)
     wait("the film to leave Jellyfin", lambda: len(items("Movie")) == 1, 240)
     ok("a removed download disappears", True)
+
+    def runtime():
+        return next(x for x in items("Episode") if x["Path"].endswith("S01E01.strm")).get("RunTimeTicks", 0) / 1e7
+
+    first = next(x for x in items("Episode") if x["Path"].endswith("S01E01.strm"))
+    jf.api("/Items/%s/PlaybackInfo?userId=%s" % (first["Id"], jf.user), "POST", {})
+    wait("the length of the episode", lambda: 59 < runtime() < 61)
+    settings["ReadMediaInfo"] = True
+    jf.api(path, "POST", settings)
+    better = download(5, "torrent", "Pioneer.One.S01E01.1080p.WEB", [("Pioneer.One.S01E01.1080p.WEB.mkv", size * 2, "better.mkv")])
+    publish([movie, show, better])
+    wait("the better version", lambda: synced()["downloads"] == 3)
+
+    def renewed():
+        synced()
+        return 29 < runtime() < 31
+
+    wait("the length of the better version", renewed)
+    ok("a better version replaces the media info too", True)
+    settings["ReadMediaInfo"] = False
+    jf.api(path, "POST", settings)
+    publish([movie, show])
+    wait("the first version again", lambda: synced()["downloads"] == 2)
+
+    settings.update(IncludeTorrents=False, IncludeUsenet=False)
+    jf.api(path, "POST", settings)
+    report = wait("a sync with everything hidden", lambda: (lambda r: r if r and r["downloads"] == 0 else None)(synced()))
+    ok("hiding everything empties the library", not os.path.exists(strm), report)
+    settings.update(IncludeTorrents=True, IncludeUsenet=True)
+    jf.api(path, "POST", settings)
+    wait("everything to come back", lambda: synced()["movies"] == 1 and os.path.exists(strm))
+    wait("the episodes to come back", lambda: len(items("Episode")) == 2, 240)
+
     publish([])
     time.sleep(1)
     report = wait("a sync of an empty account", synced)

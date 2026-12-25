@@ -7,7 +7,7 @@ public sealed record EpisodeMarker(int Season, int Episode, int? LastEpisode, in
 /// <summary>Reads title, year, episode and quality from release names.</summary>
 public static partial class ReleaseName
 {
-    [GeneratedRegex(@"(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?:-?e(\d{1,3}))?(?![a-z0-9])", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?<![a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?:-?e(\d{1,3}))*(?![a-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex SeasonEpisode();
 
     [GeneratedRegex(@"(?<![a-z0-9])(\d{1,2})x(\d{2,3})(?![a-z0-9])", RegexOptions.IgnoreCase)]
@@ -28,6 +28,20 @@ public static partial class ReleaseName
 
     [GeneratedRegex(@"(?<![a-z0-9])(2160p|1080[pi]|720p|576p|480p|4k|uhd|bluray|blu-ray|bdrip|bd|brrip|web-?dl|webrip|web|hdtv|dvdrip|remux|x26[45]|h\.?26[45]|hevc|avc|av1|german|deutsch|english|multi|dual|dubbed|subbed|dl|ac3d?|eac3|dts|aac|opus|hdr|dv|remastered|extended|uncut|unrated|proper|repack|imax|complete|md|ger|eng)(?![a-z0-9])", RegexOptions.IgnoreCase)]
     private static partial Regex Tag();
+
+    /// <summary>Tags that are ordinary words too: "A Complete Unknown", "The English Patient".</summary>
+    private static readonly HashSet<string> Words = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "complete", "web", "german", "deutsch", "english", "multi", "dual", "dubbed", "subbed", "extended", "uncut", "unrated", "proper", "remastered", "imax",
+    };
+
+    /// <summary>These stand between tags but do not start them.</summary>
+    private static readonly HashSet<string> Fillers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "cut", "edition", "version", "directors", "theatrical", "series", "season", "staffel", "serie", "collection",
+    };
+
+    private static readonly HashSet<string> Articles = new(StringComparer.OrdinalIgnoreCase) { "the", "a", "an", "der", "die", "das" };
 
     [GeneratedRegex(@"^(?:\s*(?:\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|www\.[a-z0-9.-]+\.[a-z]{2,}))+[\s._-]*", RegexOptions.IgnoreCase)]
     private static partial Regex Prefix();
@@ -96,12 +110,29 @@ public static partial class ReleaseName
             end = years[^1].Index;
         }
 
-        foreach (Regex marker in new[] { Tag(), SeasonEpisode(), CrossEpisode(), SeasonOnly() })
+        // Between a title and its year or season, a word followed by further words is part of the title.
+        var certain = year is not null;
+        foreach (Regex marker in new[] { SeasonEpisode(), CrossEpisode(), SeasonOnly() })
         {
             var match = marker.Matches(text).FirstOrDefault(m => m.Index > 0);
             if (match is not null && match.Index < end)
             {
                 end = match.Index;
+                certain = true;
+            }
+        }
+
+        foreach (Match tag in Tag().Matches(text))
+        {
+            if (tag.Index >= end)
+            {
+                break;
+            }
+
+            if (tag.Index > 0 && !(Words.Contains(tag.Value) && IsPartOfTitle(text[..tag.Index], text[tag.Index..end], certain)))
+            {
+                end = tag.Index;
+                break;
             }
         }
 
@@ -114,6 +145,10 @@ public static partial class ReleaseName
         var title = Spaces().Replace(text[..end], " ").Trim(' ', '-', '(', '[', '.', '+', '|');
         return (title, year);
     }
+
+    private static bool IsPartOfTitle(string before, string rest, bool certain)
+        => Articles.Contains(before.Trim(' ', '.', '-'))
+            || (certain && rest.Split(new[] { ' ', '.', '-', '(', ')', '[', ']', '+' }, StringSplitOptions.RemoveEmptyEntries).Any(w => !Fillers.Contains(w) && !Tag().IsMatch(w)));
 
     /// <summary>A short, stable version name such as "1080p BluRay".</summary>
     public static string Quality(string name)

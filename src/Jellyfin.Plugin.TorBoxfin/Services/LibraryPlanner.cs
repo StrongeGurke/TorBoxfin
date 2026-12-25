@@ -222,14 +222,22 @@ public static class LibraryPlanner
             }
 
             var name = Path.GetFileNameWithoutExtension(sub.Name);
-            var video = candidates.FirstOrDefault(v => name.StartsWith(Path.GetFileNameWithoutExtension(v.Name), StringComparison.OrdinalIgnoreCase));
-            if (video is null && ReleaseName.Episode(sub.Path.Replace('/', ' '), sub.Path) is { } marker)
+            var video = candidates
+                .Where(v => name.StartsWith(Path.GetFileNameWithoutExtension(v.Name), StringComparison.OrdinalIgnoreCase))
+                .MaxBy(v => v.Name.Length);
+            var marker = video is null ? ReleaseName.Episode(sub.Path.Replace('/', ' '), sub.Path) : null;
+            if (marker is not null)
             {
-                video = candidates.FirstOrDefault(v => ReleaseName.Episode(Path.GetFileNameWithoutExtension(v.Name), v.Path) is { } other
-                    && other.Season == marker.Season && other.Episode == marker.Episode);
+                video = candidates.FirstOrDefault(v => MarkerOf(v) is { } other
+                    && other.Season == marker.Season && marker.Episode >= other.Episode && marker.Episode <= (other.LastEpisode ?? other.Episode));
             }
 
-            video ??= candidates.Count == 1 ? candidates[0] : null;
+            // A subtitle of another episode does not belong to the only video that is shown.
+            if (video is null && candidates.Count == 1 && (marker is null || MarkerOf(candidates[0]) is null))
+            {
+                video = candidates[0];
+            }
+
             if (video is null)
             {
                 continue;
@@ -255,6 +263,8 @@ public static class LibraryPlanner
             }
         }
     }
+
+    private static EpisodeMarker? MarkerOf(TorBoxFile video) => ReleaseName.Episode(Path.GetFileNameWithoutExtension(video.Name), video.Path);
 
     private static string Language(string name)
     {

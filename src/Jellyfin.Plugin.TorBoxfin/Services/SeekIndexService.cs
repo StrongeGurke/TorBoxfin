@@ -54,6 +54,9 @@ public sealed class SeekIndexService
         }
     }
 
+    /// <summary>For an item that stands for another file now.</summary>
+    public Task ForgetAsync(BaseItem item, CancellationToken cancellationToken) => _repository.DeleteKeyframeDataAsync(item.Id, cancellationToken);
+
     /// <summary>Only Matroska keeps its key frames in one place, and only there does Jellyfin use them.</summary>
     private static bool IsSupported(string link) => new Uri(link).AbsolutePath.EndsWith(".mkv", StringComparison.OrdinalIgnoreCase);
 
