@@ -23,8 +23,9 @@ For the end-to-end test see [docs/TESTING.md](docs/TESTING.md).
 
 ## Releasing (maintainers)
 
-1. Update `CHANGELOG.md`.
-2. Push a tag `vMAJOR.MINOR.PATCH`.
-3. The release workflow builds both generations, publishes the release and updates `manifest.json`.
+1. In one pull request, update `CHANGELOG.md` (a `## [x.y.z]` section) and `PluginBaseVersion` in the project file.
+2. Merge it. The release workflow sees the new version, tests and builds both generations, creates the tag and the release, and updates `manifest.json`.
+
+Merges that keep the version release nothing. Pushing a tag `vMAJOR.MINOR.PATCH` also starts a release.
 
 `MAJOR.MINOR.PATCH.0` is for Jellyfin 10.11 and `.1` for Jellyfin 12.

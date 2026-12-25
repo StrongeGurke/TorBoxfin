@@ -1,14 +1,33 @@
 name: Release
 
+# A new version in the project file is released as soon as it reaches main. A pushed tag works too.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      value: ${{ steps.version.outputs.value }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Is there a new version?
+        id: version
+        run: bash tools/release-version.sh >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
+    if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -23,31 +42,33 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: ${{ matrix.dotnet }}
-      - name: Read version
-        id: version
-        run: echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - name: Publish
-        run: dotnet publish src/Jellyfin.Plugin.TorBoxfin -c Release -p:JellyfinAbi=${{ matrix.abi }} -p:PluginBaseVersion=${{ steps.version.outputs.value }} -o publish
+        run: dotnet publish src/Jellyfin.Plugin.TorBoxfin -c Release -p:JellyfinAbi=${{ matrix.abi }} -p:PluginBaseVersion=${{ needs.version.outputs.value }} -o publish
+      - name: Unit tests
+        if: matrix.abi == '12'
+        run: dotnet test tests/Unit
       - name: End-to-end test
         run: |
           docker pull -q jellyfin/jellyfin:${{ matrix.abi == '12' && 'latest' || '10.11' }}
           docker pull -q python:3.12-alpine
           python3 tests/e2e/run.py --abi "${{ matrix.abi }}" --plugin-dir publish
       - name: Package
-        run: python3 tools/package.py build --abi "${{ matrix.abi }}" --publish-dir publish --version "${{ steps.version.outputs.value }}" --out dist --changelog "Release ${{ steps.version.outputs.value }}"
+        run: python3 tools/package.py build --abi "${{ matrix.abi }}" --publish-dir publish --version "${{ needs.version.outputs.value }}" --out dist --changelog "Release ${{ needs.version.outputs.value }}"
       - uses: actions/upload-artifact@v7
         with:
           name: dist-${{ matrix.abi }}
           path: dist/*
 
   release:
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
       id-token: write
       attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.value }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -66,15 +87,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          awk -v v="## [${GITHUB_REF_NAME#v}]" 'index($0, v) == 1 {found=1; next} found && /^## \[/ {exit} found' CHANGELOG.md > notes.md
+          awk -v v="## [$VERSION]" 'index($0, v) == 1 {found=1; next} found && /^## \[/ {exit} found' CHANGELOG.md > notes.md
           test -s notes.md || echo "See CHANGELOG.md." > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md
+          # Also creates the tag if there is none yet.
+          gh release create "v$VERSION" --target "$GITHUB_SHA" dist/*.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "v$VERSION" --notes-file notes.md
       - name: Update plugin repository manifest
         run: |
           python3 tools/package.py manifest --manifest manifest.json dist/*.zip.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add manifest.json
-          git commit -m "Update plugin manifest for $GITHUB_REF_NAME"
+          git commit -m "Update plugin manifest for v$VERSION"
           git pull --rebase origin main
           git push origin HEAD:main
