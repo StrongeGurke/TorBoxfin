@@ -195,7 +195,8 @@ public static class LibraryPlanner
                 continue;
             }
 
-            var relative = file.Path.StartsWith(file.DownloadName + "/", StringComparison.Ordinal) ? file.Path : file.DownloadName + "/" + file.Path;
+            // The folder inside a download can have another name than the download. Sonarr and Radarr look for the folder.
+            var relative = file.Path.Contains('/') ? file.Path : file.DownloadName + "/" + file.Path;
             var parts = relative.Split('/').Select(PathSafety.SanitizeName).ToList();
             if (parts.Any(p => p is null))
             {

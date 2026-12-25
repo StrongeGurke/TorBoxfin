@@ -156,6 +156,23 @@ public class PlannerTests
         Assert.Equal(new[] { "Files/A/b/c.strm" }, tree);
         Assert.All(plan.Files, f => Assert.DoesNotContain("..", f.Path.Split('/')));
     }
+
+    [Fact]
+    public void FileTreeKeepsTheFolderOfADownloadWithAnotherName()
+    {
+        // TorBox can name a torrent after one of its files. Its WebDAV shows the folder inside the torrent.
+        var plan = LibraryPlanner.Build(
+            new[]
+            {
+                File(1, 0, "Show.S00E06.OVA.mkv", "Show.S03.1080p/Specials/Show.S00E06.OVA.mkv"),
+                File(2, 0, "Loose.Files", "Loose.S01E01.mkv"),
+            },
+            1024,
+            false,
+            true);
+        var tree = plan.Files.Where(f => f.Path.StartsWith("Files/", StringComparison.Ordinal)).Select(f => f.Path).ToList();
+        Assert.Equal(new[] { "Files/Show.S03.1080p/Specials/Show.S00E06.OVA.strm", "Files/Loose.Files/Loose.S01E01.strm" }, tree);
+    }
 }
 
 public class PathSafetyTests
