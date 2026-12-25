@@ -2,6 +2,10 @@
 
 All notable changes are listed here. The project follows [Semantic Versioning](https://semver.org).
 
+## [1.3.1] - 2026-12-25
+
+- Fixed: when a download has another name than the folder in it, the file tree (`Files`) put that folder one level too deep, and Sonarr and Radarr did not find the files. The tree now uses the path TorBox reports. The film and series folders stay as they are, and so do watched marks.
+
 ## [1.3.0] - 2026-12-25
 
 Less work in the background.
