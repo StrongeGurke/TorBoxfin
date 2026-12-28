@@ -176,7 +176,7 @@ def run(abi, plugin_dir, work, tag, keep=False):
     wait("the episodes in Jellyfin", lambda: len(items("Episode")) == 2)
 
     info = jf.api("/Items/%s/PlaybackInfo?userId=%s" % (film["Id"], jf.user), "POST", {})["MediaSources"][0]
-    ok("players are told to ask the server", not info["SupportsDirectPlay"] and info["SupportsDirectStream"], info)
+    ok("players are told to ask the server", info["Protocol"] == "File" and not info["IsRemote"] and info["SupportsDirectPlay"], info)
     ok("media info was read through the plugin", info.get("RunTimeTicks", 0) > 500000000, info.get("RunTimeTicks"))
     ok("the subtitle file is there", any(s["Type"] == "Subtitle" and s.get("IsExternal") for s in info["MediaStreams"]), info["MediaStreams"])
 

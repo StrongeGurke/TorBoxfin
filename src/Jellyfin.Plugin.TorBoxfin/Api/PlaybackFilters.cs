@@ -32,6 +32,24 @@ public sealed class PlaybackInfoFilter : IAsyncResultFilter
         _libraryManager = libraryManager;
     }
 
+    /// <summary>
+    /// Keeps players away from the local address. A source that needs no repackaging is described
+    /// like a file on the server, so every player asks Jellyfin's stream address for it. Android TV
+    /// cannot start a source that allows neither direct play nor comes with a TranscodingUrl.
+    /// </summary>
+    public static void ServeThroughJellyfin(MediaSourceInfo source)
+    {
+        source.IsRemote = false;
+        if (source.TranscodingUrl is null)
+        {
+            source.Protocol = MediaProtocol.File;
+        }
+        else
+        {
+            source.SupportsDirectPlay = false;
+        }
+    }
+
     public async Task OnResultExecutionAsync(ResultExecutingContext context, ResultExecutionDelegate next)
     {
         if (context.Result is ObjectResult { Value: PlaybackInfoResponse response })
@@ -44,8 +62,7 @@ public sealed class PlaybackInfoFilter : IAsyncResultFilter
                     continue;
                 }
 
-                source.SupportsDirectPlay = false;
-                source.IsRemote = false;
+                ServeThroughJellyfin(source);
 
                 // Jellyfin needs the index only when it repackages the video for this player.
                 if (source.TranscodingUrl is not null && Guid.TryParse(source.Id, out var id) && _libraryManager.GetItemById(id) is { } item)
