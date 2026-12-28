@@ -129,6 +129,14 @@
         "sourceUrl": "https://github.com/StrongeGurke/TorBoxfin/releases/download/v1.0.0/torboxfin_1.0.0.0_jellyfin-10.11.zip",
         "checksum": "11ec76a275ee07ff0f335314a2e08d64",
         "timestamp": "2026-12-24T01:16:41Z"
+      },
+      {
+        "version": "0.0.0.1",
+        "changelog": "Release 1.3.2",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/StrongeGurke/TorBoxfin/releases/download/v1.3.2/torboxfin_1.3.2.1_jellyfin-12.zip",
+        "checksum": "140070ed59f0ab228bddae24f3acb491",
+        "timestamp": "2026-12-28T22:41:35Z"
       }
     ],
     "name": "TorBoxfin",
