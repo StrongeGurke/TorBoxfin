@@ -3,6 +3,22 @@
     "guid": "7d3f6c2a-5b19-4e8e-9a43-1c0e2f9b8d51",
     "versions": [
       {
+        "version": "1.3.2.1",
+        "changelog": "Release 1.3.2",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/StrongeGurke/TorBoxfin/releases/download/v1.3.2/torboxfin_1.3.2.1_jellyfin-12.zip",
+        "checksum": "140070ed59f0ab228bddae24f3acb491",
+        "timestamp": "2026-12-28T22:41:35Z"
+      },
+      {
+        "version": "1.3.2.0",
+        "changelog": "Release 1.3.2",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/StrongeGurke/TorBoxfin/releases/download/v1.3.2/torboxfin_1.3.2.0_jellyfin-10.11.zip",
+        "checksum": "f28c654941f0449a4b52b707d729cb61",
+        "timestamp": "2026-12-28T22:41:23Z"
+      },
+      {
         "version": "1.3.1.1",
         "changelog": "Release 1.3.1",
         "targetAbi": "12.0.0.0",
