@@ -90,28 +90,23 @@ jobs:
           # Also creates the tag if there is none yet.
           gh release create "v$VERSION" --target "$GITHUB_SHA" dist/*.zip dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --title "v$VERSION" --notes-file notes.md
 
-  # A job of its own, so that only this step may open and merge pull requests.
+  # A job of its own: it only pushes a branch, main changes through a pull request.
   manifest:
     needs: [version, release]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
     permissions:
       contents: write
-      pull-requests: write
-      actions: write
     env:
       VERSION: ${{ needs.version.outputs.value }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
-          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           path: ${{ runner.temp }}/dist
           pattern: dist-*
           merge-multiple: true
       - name: Add the release to the plugin manifest
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: bash tools/publish-manifest.sh "$RUNNER_TEMP/dist"
